@@ -228,7 +228,7 @@ private struct IslandPage: View {
                     })) { SwiftUI.Label(t.title, systemImage: t.symbol) }
                     .disabled(prefs.island.tabs == [t])
                 }
-            } header: { Text("Tabs") } footer: { Text("What you run in the Terminal tab has the same permissions you’ve given Sill. Programs in it can’t read your clipboard.") }
+            } header: { Text("Tabs") } footer: { Text("What you run in the Terminal tab has the same permissions you’ve given Sill. If a server you’re connected to asks for your clipboard, it won’t get it.") }
             Section {
                 Toggle(isOn: $prefs.general.freshLimits) { Text("Keep limits fresh"); Text("When you open AI Usage and the figures are over ten minutes old, Sill runs your own claude tool to update them. That goes online and uses no tokens.") }
             } header: { Text("AI Usage") } footer: { Text("Sill reads the limits, times and token counts Claude Code keeps on this Mac. It never keeps your prompts or its answers, and never sees your sign-in.") }

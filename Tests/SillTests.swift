@@ -218,6 +218,37 @@ final class ReaderTests: XCTestCase {
         func round<T: Codable & Equatable>(_ v: T) throws { XCTAssertEqual(try JSONDecoder().decode(T.self, from: JSONEncoder().encode(v)), v) }
         try round(TilesPrefs()); try round(TrackpadPrefs()); try round(DockPrefs()); try round(MenuBarPrefs(items: [.cpu], styles: [.cpu: .both], repos: ["/a"])); try round(IslandPrefs()); try round(ClipboardPrefs())
     }
+    func testEveryReadingOpensItsOwnCard() {
+        let cards = MenuBarItem.allCases.compactMap { k in k.card.map { (k, $0) } }
+        for (i, a) in cards.enumerated() { for b in cards.dropFirst(i + 1) { XCTAssertNotEqual(a.1, b.1, "\(a.0) and \(b.0) open the same card") } }
+        XCTAssertEqual([MenuBarItem.cpu, .memory, .network, .disk, .temperature, .battery].map(\.card), [.processor, .memory, .network, .disk, .temperature, .battery])
+    }
+
+    func testAppsAreAddedUpWithTheirHelpers() {
+        let rows = ProcessList.parse("""
+          644  71:08.06 246816 /Applications/Some Browser.app/Contents/Frameworks/Some Browser Helper (Renderer).app/Contents/MacOS/Some Browser Helper (Renderer)
+            1 1:02:03.50   100 /sbin/launchd
+          700   0:01.00  1024 /Applications/Some Browser.app/Contents/MacOS/Some Browser
+          701   0:00.25   512 /Users/me/.local/share/claude/versions/2.1.358
+          702   0:00.10     0 claude
+          junk
+        """)
+        XCTAssertEqual(rows.map(\.pid), [644, 1, 700, 701, 702]); XCTAssertEqual(rows[0].seconds, 4268.06, accuracy: 0.001); XCTAssertEqual(rows[1].seconds, 3723.5, accuracy: 0.001); XCTAssertEqual(rows[2].memory, 1_048_576)
+        let top = ProcessList.top(rows.map { ($0.path, $0.seconds) })
+        XCTAssertEqual(top.map(\.name), ["Some Browser", "launchd", "claude"]); XCTAssertEqual(top[0].value, 4269.06, accuracy: 0.001); XCTAssertEqual(top[0].app, "/Applications/Some Browser.app"); XCTAssertNil(top[1].app); XCTAssertEqual(top[2].value, 0.35, accuracy: 0.001)
+        XCTAssertEqual(ProcessList.owner(of: "/opt/homebrew/bin/python3.13").name, "python3.13"); XCTAssertEqual(ProcessList.top([("/a", 0), ("/b", 1)]).count, 1)
+    }
+
+    func testNetworkUseIsReadFromTheLastSample() {
+        let net = ProcessList.parseNetwork(",bytes_in,bytes_out,\nold.1,999,999,\n,bytes_in,bytes_out,\nSome App.45,1000,24,\ncom.apple.WebKi.46,5,0,\nidle.47,0,0,\n")
+        XCTAssertEqual(net.map(\.pid), [45, 46]); XCTAssertEqual(net.map(\.bytes), [1024, 5]); XCTAssertTrue(ProcessList.parseNetwork("").isEmpty)
+    }
+
+    func testMemoryFigures() {
+        for (n, s) in [(412 * 1_048_576, "412 MB"), (1_717_986_918, "1.6 GB"), (8 * 1_073_741_824, "8 GB"), (0, "0 MB")] as [(UInt64, String)] { XCTAssertEqual(Figure.memory(n), s) }
+        XCTAssertEqual(Figure.share(0.0941), "9.4%"); XCTAssertEqual(Figure.share(0.234), "23%"); XCTAssertEqual(Figure.share(0.0996), "10%")
+    }
+
     @MainActor func testCompactItemsAreNarrowAndHoldStill() {
         SystemMonitor.shared.want("test"); defer { SystemMonitor.shared.drop("test") }
         for k in MenuBarItem.allCases where k.shortName != nil {

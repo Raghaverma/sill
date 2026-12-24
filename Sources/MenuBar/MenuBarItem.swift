@@ -38,6 +38,15 @@ enum MenuBarItem: String, Codable, CaseIterable, Identifiable {
     }
     var styles: [MenuBarStyle] { shortName == nil ? [] : hasGraph ? MenuBarStyle.allCases : [.compact, .figure] }
     var defaultStyle: MenuBarStyle { shortName == nil ? .figure : .compact }
+    /// What a click opens. Every reading has a card of its own; nil is for items that do something at once instead.
+    enum Card: Equatable { case activity, processor, memory, temperature, disk, network, battery, uptime, git, servers, ai, nowPlaying, timers, month, todos, note }
+    var card: Card? {
+        switch self {
+        case .overview: .activity; case .cpu: .processor; case .memory: .memory; case .temperature: .temperature; case .disk: .disk; case .network: .network; case .battery: .battery; case .uptime: .uptime
+        case .git: .git; case .servers: .servers; case .ai: .ai; case .nowPlaying: .nowPlaying; case .timers: .timers; case .date: .month; case .todos: .todos; case .note: .note
+        case .keepAwake, .colors, .appearance: nil
+        }
+    }
     /// Only figures that change by the minute have a graph worth drawing.
     var hasGraph: Bool { self == .cpu || self == .memory || self == .network }
     var needsMonitor: Bool { [.overview, .cpu, .memory, .disk, .network].contains(self) }

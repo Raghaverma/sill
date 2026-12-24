@@ -71,6 +71,8 @@ final class Temperature {
     static let shared = Temperature()
     private(set) var processor: Double?
     private(set) var graphics: Double?
+    /// The processor's, every five seconds for five minutes.
+    private(set) var history: [Double] = []
 
     @ObservationIgnored private var wanted: Set<String> = []
     @ObservationIgnored private var timer: Timer?
@@ -79,6 +81,7 @@ final class Temperature {
     @ObservationIgnored nonisolated(unsafe) private var controller: SensorController?
 
     func want(_ who: String) {
+        guard !isFake else { return }
         wanted.insert(who)
         guard timer == nil else { return }
         read()
@@ -100,11 +103,12 @@ final class Temperature {
             if controller == nil { controller = SensorController() }
             guard let c = controller else { return }
             let p = c.average(c.processor), g = c.average(c.graphics)
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.processor = p; self.graphics = g } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.processor = p; self.graphics = g; if let p { self.history = Array((self.history + [p]).suffix(60)) } } }
         }
     }
 
-    func fake() { processor = 58; graphics = 51 }
+    @ObservationIgnored private var isFake = false
+    func fake() { isFake = true; processor = 58; graphics = 51; history = (0..<60).map { 55 + 6 * sin(Double($0) / 7) } }
 
     static func text(_ t: Double?) -> String { t.map { "\(Int($0.rounded()))°" } ?? "–" }
 }

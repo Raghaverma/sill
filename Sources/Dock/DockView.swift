@@ -290,7 +290,7 @@ struct WidgetFace: View {
                 }
                 .fixedSize()
             } else { symbol("calendar") }
-        case .downloads: Image(nsImage: NSWorkspace.shared.icon(forFile: Downloads.shared.folder.path)).resizable().frame(width: size, height: size)
+        case .downloads: Image(nsImage: NSWorkspace.shared.trueIcon(Downloads.shared.folder.path)).resizable().frame(width: size, height: size)
         case .shelf: symbol(store.shelf.isEmpty ? "tray" : "tray.full").overlay(alignment: .topTrailing) { count(store.shelf.count) }
         case .note: symbol("note.text", dim: store.note.isEmpty)
         case .todos: symbol("checklist").overlay(alignment: .topTrailing) { count(store.openTodos) }

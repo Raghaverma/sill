@@ -44,6 +44,7 @@ final class CardPanel {
     private var monitors: [Any] = []
     private(set) var owner: String?
     private var closedAt: (owner: String, at: Date)?
+    private var opensBelow = false
 
     /// `anchor` is in screen coordinates. The card opens above it, or below when `below` is set.
     func toggle<V: View>(_ owner: String, anchor: NSRect, below: Bool, @ViewBuilder content: () -> V) {
@@ -53,11 +54,12 @@ final class CardPanel {
         show(owner, anchor: anchor, below: below, content: content)
     }
 
-    func show<V: View>(_ owner: String, anchor: NSRect, below: Bool, @ViewBuilder content: () -> V) {
+    func show<V: View>(_ owner: String, anchor: NSRect, below: Bool, quietly: Bool = false, @ViewBuilder content: () -> V) {
         close()
         let p = FloatingPanel(level: .popUpMenu, takesKeys: true)
         p.onClose = { CardPanel.shared.close() }
-        let host = ClickableHost(rootView: AnyView(content().modifier(CardChrome()).padding(24)))
+        let host = ClickableHost(rootView: AnyView(content().modifier(CardChrome()).padding(24).fixedSize()
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { CardPanel.shared.fit($0, of: owner) }))
         host.sizingOptions = [.intrinsicContentSize]
         p.contentView = host
         let size = host.fittingSize
@@ -68,9 +70,11 @@ final class CardPanel {
         let y = below ? anchor.minY - size.height + 18 : anchor.maxY - 14
         p.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
         p.alphaValue = 0
-        p.makeKeyAndOrderFront(nil)
+        // A test mustn't take the keyboard from whoever is using the Mac.
+        if quietly { p.orderFrontRegardless() } else { p.makeKeyAndOrderFront(nil) }
         NSAnimationContext.runAnimationGroup { $0.duration = 0.14; p.animator().alphaValue = 1 }
         panel = p
+        opensBelow = below
         self.owner = owner
         monitors = [
             NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
@@ -90,6 +94,13 @@ final class CardPanel {
         ]
     }
 
+    /// Contents can arrive after the card opens. It grows away from what it's attached to.
+    private func fit(_ size: CGSize, of who: String) {
+        guard let p = panel, owner == who, abs(size.width - p.frame.width) > 0.5 || abs(size.height - p.frame.height) > 0.5 else { return }
+        let f = p.frame
+        p.setFrame(NSRect(x: f.midX - size.width / 2, y: opensBelow ? f.maxY - size.height : f.minY, width: size.width, height: size.height), display: true)
+    }
+
     func close() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
@@ -97,7 +108,11 @@ final class CardPanel {
         if let owner { closedAt = (owner, Date()) }
         panel = nil
         owner = nil
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; p.animator().alphaValue = 0 }, completionHandler: { p.orderOut(nil) })
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; p.animator().alphaValue = 0 }, completionHandler: {
+            p.orderOut(nil)
+            // Taking the view away is what tells it to stop reading. A closed window alone doesn't.
+            MainActor.assumeIsolated { (p.contentView as? ClickableHost<AnyView>)?.rootView = AnyView(EmptyView()) }
+        })
     }
 }
 

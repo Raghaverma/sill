@@ -132,7 +132,7 @@ final class NowPlaying {
 
     var appIcon: NSImage? {
         guard let id = track?.app, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
-        return NSWorkspace.shared.icon(forFile: url.path)
+        return NSWorkspace.shared.trueIcon(url.path)
     }
 
     func openApp() {

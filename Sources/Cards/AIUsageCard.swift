@@ -146,19 +146,3 @@ struct AIUsageView: View {
         }
     }
 }
-
-struct TemperatureCard: View {
-    private var heat: Temperature { .shared }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            row("Processor", heat.processor)
-            row("Graphics", heat.graphics)
-            Text("The average of the chip’s own sensors.").font(.system(size: 11)).foregroundStyle(.secondary)
-        }
-        .frame(width: 210)
-        .onAppear { heat.want("card") }.onDisappear { heat.drop("card") }
-    }
-    private func row(_ name: String, _ t: Double?) -> some View {
-        HStack { Text(name).font(.system(size: 13)); Spacer(); Text(Temperature.text(t)).font(.system(size: 17, weight: .semibold)).monospacedDigit() }
-    }
-}

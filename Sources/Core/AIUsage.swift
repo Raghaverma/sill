@@ -257,6 +257,9 @@ final class AIUsage {
     }
     var isHere: Bool { isFake || Self.tool != nil || FileManager.default.fileExists(atPath: Self.logs.path) }
 
+    /// For tests.
+    var isReadingLogs: Bool { isReading }
+
     /// The limit closest to running out, which is the one that will stop you.
     var tightest: UsageLimit? { limits.filter { !$0.hasEnded(at: Date()) }.max { $0.used < $1.used } }
 

@@ -108,29 +108,6 @@ struct ActivityCard: View {
     }
 }
 
-struct BatteryCard: View {
-    private var mac: SystemMonitor { .shared }
-    var body: some View {
-        if let b = mac.battery {
-            HStack(spacing: 14) {
-                Ring(value: Double(b.level) / 100, width: 6, color: b.level <= 20 && !b.pluggedIn ? .red : .sill).frame(width: 56, height: 56)
-                    .overlay { Image(systemName: b.pluggedIn ? "bolt.fill" : "laptopcomputer").font(.system(size: 16)) }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(b.level)%").font(.system(size: 22, weight: .semibold)).monospacedDigit()
-                    Text(line(b)).font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.trailing, 8)
-        } else {
-            Empty(symbol: "powerplug", title: "No battery", detail: "This Mac runs from the wall.")
-        }
-    }
-    private func line(_ b: BatteryState) -> String {
-        if let m = b.minutesLeft { return Figure.minutes(m) + (b.charging ? " until full" : " left") }
-        return b.charging ? "Charging" : b.pluggedIn ? "Plugged in" : "On battery"
-    }
-}
-
 struct NoteCard: View {
     var size = CGSize(width: 280, height: 200)
     @Bindable private var store = SharedStore.shared
@@ -218,7 +195,7 @@ struct FileTile: View {
     @State private var over = false
     var body: some View {
         VStack(spacing: 4) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 48, height: 48)
+            Image(nsImage: NSWorkspace.shared.trueIcon(url.path)).resizable().frame(width: 48, height: 48)
             Text(url.lastPathComponent).font(.system(size: 10)).lineLimit(2).multilineTextAlignment(.center).truncationMode(.middle)
         }
         .frame(width: 74, height: 82, alignment: .top).padding(4).background(.primary.opacity(over ? 0.1 : 0), in: .rect(cornerRadius: 10))
@@ -299,7 +276,7 @@ struct DownloadsCard: View {
                 LazyVStack(spacing: 2) {
                     ForEach(shown) { item in
                         HStack(spacing: 10) {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().frame(width: 28, height: 28)
+                            Image(nsImage: NSWorkspace.shared.trueIcon(item.url.path)).resizable().frame(width: 28, height: 28)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(item.url.lastPathComponent).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
                                 Text(item.date.formatted(.relative(presentation: .named)) + (item.size > 0 ? " · " + Figure.bytes(Int64(item.size)) : ""))

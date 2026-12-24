@@ -106,8 +106,8 @@ private final class ShellView: LocalProcessTerminalView {
     }
 }
 
-/// Stands between the shell and its view, and changes one thing: a program can't ask for your clipboard.
-/// Otherwise anything you run, or a server you connect to, could read it without you noticing. Pasting yourself still works.
+/// Stands between the shell and its view, and changes one thing: the terminal never hands over your clipboard when it's asked to.
+/// Otherwise a server you connect to could read it without you noticing. Pasting yourself still works.
 @MainActor
 private final class ClipboardGate: @MainActor TerminalViewDelegate {
     private unowned let shell: LocalProcessTerminalView

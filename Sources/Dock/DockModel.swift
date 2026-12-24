@@ -68,7 +68,7 @@ final class DockModel {
 
     func icon(_ path: String) -> NSImage {
         if let i = icons[path] { return i }
-        let i = NSWorkspace.shared.icon(forFile: path)
+        let i = NSWorkspace.shared.trueIcon(path)
         icons[path] = i
         return i
     }

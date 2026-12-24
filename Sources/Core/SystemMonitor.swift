@@ -2,6 +2,19 @@ import AppKit
 import IOKit
 import IOKit.ps
 
+/// Where the memory in use has gone, the way Activity Monitor splits it.
+struct MemoryParts: Equatable {
+    var app: UInt64 = 0
+    var wired: UInt64 = 0
+    var compressed: UInt64 = 0
+    /// Files kept around in case they're needed again. It counts as free, because macOS gives it up at once.
+    var cached: UInt64 = 0
+    var used: UInt64 { app + wired + compressed }
+}
+
+/// How hard macOS is working to find memory. A full Mac can be fine; a pressed one is slow.
+enum MemoryPressure: Int { case normal = 1, high = 2, critical = 4 }
+
 struct BatteryState: Equatable {
     var level = 100
     var charging = false
@@ -17,7 +30,11 @@ final class SystemMonitor {
     private(set) var cpu = 0.0
     private(set) var cores: [Double] = []
     private(set) var cpuHistory = [Double](repeating: 0, count: 60)
-    private(set) var memoryUsed: UInt64 = 0
+    private(set) var cpuSystem = 0.0
+    private(set) var memoryParts = MemoryParts()
+    var memoryUsed: UInt64 { memoryParts.used }
+    private(set) var pressure = MemoryPressure.normal
+    private(set) var swapUsed: UInt64 = 0
     private(set) var memoryHistory = [Double](repeating: 0, count: 60)
     let memoryTotal = ProcessInfo.processInfo.physicalMemory
     private(set) var diskFree: Int64 = 0
@@ -25,6 +42,14 @@ final class SystemMonitor {
     private(set) var down = 0.0
     private(set) var up = 0.0
     private(set) var downHistory = [Double](repeating: 0, count: 60)
+    private(set) var upHistory = [Double](repeating: 0, count: 60)
+    /// Everything since the Mac started.
+    private(set) var received: UInt64 = 0
+    private(set) var sent: UInt64 = 0
+    private(set) var diskRead = 0.0
+    private(set) var diskWrite = 0.0
+    private(set) var diskReadHistory = [Double](repeating: 0, count: 60)
+    private(set) var diskWriteHistory = [Double](repeating: 0, count: 60)
     private(set) var battery: BatteryState?
 
     var memory: Double { Double(memoryUsed) / Double(memoryTotal) }
@@ -34,6 +59,7 @@ final class SystemMonitor {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var lastTicks: [[UInt32]] = []
     @ObservationIgnored private var lastNet: (in: UInt64, out: UInt64, at: Date)?
+    @ObservationIgnored private var lastDisk: (read: UInt64, written: UInt64, at: Date)?
     @ObservationIgnored private var lastSlow = Date.distantPast
     @ObservationIgnored private var asleep = false
     @ObservationIgnored var onPower: ((BatteryState) -> Void)?
@@ -53,13 +79,13 @@ final class SystemMonitor {
         }
     }
 
-    func want(_ who: String) { wanted.insert(who); update() }
+    func want(_ who: String) { if !isFake { wanted.insert(who); update() } }
     func drop(_ who: String) { wanted.remove(who); update() }
 
     private func update() {
         let run = !wanted.isEmpty && !asleep
         if run, timer == nil {
-            lastTicks = []; lastNet = nil
+            lastTicks = []; lastNet = nil; lastDisk = nil
             sample()
             let t = Timer(timeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { SystemMonitor.shared.sample() } }
             t.tolerance = 0.3
@@ -72,6 +98,7 @@ final class SystemMonitor {
     }
 
     private func powerChanged() {
+        guard !isFake else { return }
         let new = Self.readBattery()
         let old = battery
         battery = new
@@ -80,9 +107,12 @@ final class SystemMonitor {
 
     private func sample() {
         readCPU()
-        memoryUsed = Self.readMemory()
+        memoryParts = Self.readMemory()
         memoryHistory.removeFirst(); memoryHistory.append(memory)
+        pressure = Kernel.number("kern.memorystatus_vm_pressure_level").flatMap(MemoryPressure.init) ?? .normal
+        swapUsed = Kernel.swapUsed
         readNetwork()
+        if wanted.contains("disk-card") { readDisk() } else { lastDisk = nil }
         if Date().timeIntervalSince(lastSlow) > 30 {
             lastSlow = Date()
             let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]
@@ -103,28 +133,43 @@ final class SystemMonitor {
         let ticks = (0..<Int(count)).map { c in (0..<states).map { UInt32(bitPattern: info[c * states + $0]) } }
         defer { lastTicks = ticks }
         guard lastTicks.count == ticks.count else { return }
-        var busyAll = 0.0, totalAll = 0.0
+        var busyAll = 0.0, totalAll = 0.0, systemAll = 0.0
         cores = zip(ticks, lastTicks).map { new, old in
             let d = zip(new, old).map { Double($0 &- $1) }
             let total = d.reduce(0, +)
             let busy = total - d[Int(CPU_STATE_IDLE)]
-            busyAll += busy; totalAll += total
+            busyAll += busy; totalAll += total; systemAll += d[Int(CPU_STATE_SYSTEM)]
             return total > 0 ? busy / total : 0
         }
         cpu = totalAll > 0 ? busyAll / totalAll : 0
+        cpuSystem = totalAll > 0 ? systemAll / totalAll : 0
         cpuHistory.removeFirst(); cpuHistory.append(cpu)
     }
 
     /// App memory, wired and compressed: the same sum Activity Monitor calls Memory Used.
-    private static func readMemory() -> UInt64 {
+    private static func readMemory() -> MemoryParts {
         var stats = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
         let ok = withUnsafeMutablePointer(to: &stats) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count) }
         }
-        guard ok == KERN_SUCCESS else { return 0 }
-        let app = UInt64(stats.internal_page_count) - min(UInt64(stats.purgeable_count), UInt64(stats.internal_page_count))
-        return (app + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)) * UInt64(getpagesize())
+        guard ok == KERN_SUCCESS else { return .init() }
+        let page = UInt64(getpagesize()), purgeable = min(UInt64(stats.purgeable_count), UInt64(stats.internal_page_count))
+        return MemoryParts(app: (UInt64(stats.internal_page_count) - purgeable) * page, wired: UInt64(stats.wire_count) * page, compressed: UInt64(stats.compressor_page_count) * page,
+                           cached: (UInt64(stats.external_page_count) + purgeable) * page)
+    }
+
+    private func readDisk() {
+        guard let new = DiskActivity.bytes() else { return }
+        let now = Date()
+        if let last = lastDisk {
+            let t = max(now.timeIntervalSince(last.at), 0.1)
+            diskRead = new.read >= last.read ? Double(new.read - last.read) / t : 0
+            diskWrite = new.written >= last.written ? Double(new.written - last.written) / t : 0
+            diskReadHistory.removeFirst(); diskReadHistory.append(diskRead)
+            diskWriteHistory.removeFirst(); diskWriteHistory.append(diskWrite)
+        }
+        lastDisk = (new.read, new.written, now)
     }
 
     private func readNetwork() {
@@ -157,8 +202,11 @@ final class SystemMonitor {
             down = bytesIn >= last.in ? Double(bytesIn - last.in) / t : 0
             up = bytesOut >= last.out ? Double(bytesOut - last.out) / t : 0
             downHistory.removeFirst(); downHistory.append(down)
+            upHistory.removeFirst(); upHistory.append(up)
         }
         lastNet = (bytesIn, bytesOut, now)
+        received = bytesIn
+        sent = bytesOut
     }
 
     private static func readBattery() -> BatteryState? {
@@ -183,11 +231,24 @@ final class SystemMonitor {
         }
     }
 
+    @ObservationIgnored private var isFake = false
+    /// Showing made-up figures, so cards shouldn't mix in real ones.
+    var isPreview: Bool { isFake }
+    /// Who's keeping it running, for tests.
+    var readers: Set<String> { wanted }
+
     /// Fixed figures for previews.
     func fake() {
+        isFake = true
         cpu = 0.23; cores = [0.52, 0.41, 0.33, 0.27, 0.12, 0.08, 0.05, 0.03]
         cpuHistory = Self.wave(0.22, 0.14, 5)
-        memoryUsed = UInt64(Double(memoryTotal) * 0.71)
+        cpuSystem = 0.07
+        let gb = Double(memoryTotal) / 8
+        memoryParts = MemoryParts(app: UInt64(gb * 2.6), wired: UInt64(gb * 1.7), compressed: UInt64(gb * 1.4), cached: UInt64(gb * 1.5))
+        swapUsed = 1_200_000_000
+        received = 41_300_000_000; sent = 6_800_000_000
+        diskRead = 18_400_000; diskWrite = 6_200_000
+        upHistory = Self.wave(150_000, 90_000, 6); diskReadHistory = Self.wave(14_000_000, 11_000_000, 5); diskWriteHistory = Self.wave(6_000_000, 4_000_000, 8)
         memoryHistory = Self.wave(0.66, 0.05, 14)
         diskFree = 48_200_000_000; diskTotal = 245_000_000_000
         down = 1_840_000; up = 212_000
@@ -230,6 +291,13 @@ enum Figure {
         default: "\(Int((n / 1e6).rounded()))M"
         }
     }
+    /// 1.6 GB or 412 MB, counted the way memory is sold.
+    static func memory(_ n: UInt64) -> String {
+        let mb = Double(n) / 1_048_576
+        return mb < 1000 ? String(format: "%.0f MB", mb) : String(format: "%.1f GB", mb / 1024).replacingOccurrences(of: ".0 ", with: " ")
+    }
+    /// A part of the whole that's often small: 23%, 9.4%, 0.3%.
+    static func share(_ n: Double) -> String { n < 0.0995 ? String(format: "%.1f%%", n * 100) : percent(n) }
     static func percent(_ n: Double) -> String { "\(Int((n * 100).rounded()))%" }
     static func minutes(_ m: Int) -> String { m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min" }
 }

@@ -119,7 +119,7 @@ struct ClipThumb: View {
         switch item.kind {
         case .color: Color(nsColor: NSColor(hex: item.text) ?? .gray).clipShape(.rect(cornerRadius: 12)).overlay { Text(item.text).font(.system(size: 11, weight: .semibold)).padding(4).background(.black.opacity(0.35), in: .capsule) }
         case .image: if let p = ClipHistory.shared.picture(item) { Image(nsImage: p).resizable().aspectRatio(contentMode: .fit).padding(6) }
-        case .file: Image(nsImage: NSWorkspace.shared.icon(forFile: item.files.first?.path ?? "/")).resizable().frame(width: 40, height: 40)
+        case .file: Image(nsImage: NSWorkspace.shared.trueIcon(item.files.first?.path ?? "/")).resizable().frame(width: 40, height: 40)
         default: Text(item.text.trimmingCharacters(in: .whitespacesAndNewlines)).font(.system(size: 10, design: item.kind == .code ? .monospaced : .default)).lineLimit(5).multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(9)
         }
@@ -176,7 +176,7 @@ private struct ClipPreview: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
                             ForEach(item.files, id: \.self) { f in
-                                HStack { Image(nsImage: NSWorkspace.shared.icon(forFile: f.path)).resizable().frame(width: 40, height: 40); VStack(alignment: .leading) { Text(f.lastPathComponent).font(.system(size: 13, weight: .medium)); Text(f.deletingLastPathComponent().path).font(.system(size: 11)).foregroundStyle(.secondary) } }
+                                HStack { Image(nsImage: NSWorkspace.shared.trueIcon(f.path)).resizable().frame(width: 40, height: 40); VStack(alignment: .leading) { Text(f.lastPathComponent).font(.system(size: 13, weight: .medium)); Text(f.deletingLastPathComponent().path).font(.system(size: 11)).foregroundStyle(.secondary) } }
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(20)

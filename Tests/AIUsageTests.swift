@@ -149,7 +149,7 @@ final class TerminalTests: XCTestCase {
     private func ask(_ question: String) -> String { "stty raw -echo min 0 time 8; printf '\(question)'; n=$(dd bs=1 count=400 2>/dev/null | wc -c | tr -d ' '); stty sane; echo \"done:$n\"" }
 
     /// The gate is the only place the library gets clipboard text from, so a request that reached it and got nothing back is proof, whatever is copied.
-    @MainActor func testProgramsCantReadTheClipboard() {
+    @MainActor func testTheTerminalNeverHandsOverTheClipboard() {
         var refused = 0
         XCTAssertFalse(run(ask("\\033[c"), refused: &refused).contains("done:0"), "the terminal does answer an ordinary question"); XCTAssertEqual(refused, 0)
         XCTAssertTrue(run(ask("\\033]52;c;?\\007"), refused: &refused).contains("done:0"), "but not this one"); XCTAssertEqual(refused, 1, "and it was asked")

@@ -84,7 +84,8 @@ final class MenuBarController: NSObject, SillModule {
         case .colors: ColorPicker.pick(); return
         default: break
         }
-        CardPanel.shared.toggle("menu-" + raw, anchor: window.convertToScreen(sender.convert(sender.bounds, to: nil)), below: true) { MenuBarCard(item: k) }
+        guard let card = k.card else { return }
+        CardPanel.shared.toggle("menu-" + raw, anchor: window.convertToScreen(sender.convert(sender.bounds, to: nil)), below: true) { MenuBarCard(card: card) }
     }
 }
 
@@ -206,16 +207,20 @@ extension MenuBarFace {
 }
 
 struct MenuBarCard: View {
-    var item: MenuBarItem
+    var card: MenuBarItem.Card
     var body: some View {
-        switch item {
-        case .overview, .cpu, .memory, .disk, .network: ActivityCard()
-        case .battery: BatteryCard()
+        switch card {
+        case .activity: ActivityCard()
+        case .processor: ProcessorCard()
+        case .memory: MemoryCard()
         case .temperature: TemperatureCard()
+        case .disk: DiskCard()
+        case .network: NetworkCard()
+        case .battery: BatteryCard()
         case .ai: AIUsageView()
         case .nowPlaying: NowPlayingCard()
         case .timers: TimerCard()
-        case .date: MonthCard()
+        case .month: MonthCard()
         case .todos: TodoCard()
         case .note: NoteCard()
         case .git: GitCard()
@@ -226,7 +231,6 @@ struct MenuBarCard: View {
                 Text("\(up / 86400) days, \(up / 3600 % 24) hours").font(.system(size: 17, weight: .semibold))
                 Text("Awake time since your Mac last started").font(.system(size: 12)).foregroundStyle(.secondary)
             }
-        case .keepAwake, .colors, .appearance: EmptyView()
         }
     }
 }
