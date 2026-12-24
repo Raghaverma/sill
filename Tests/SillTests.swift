@@ -218,6 +218,22 @@ final class ReaderTests: XCTestCase {
         func round<T: Codable & Equatable>(_ v: T) throws { XCTAssertEqual(try JSONDecoder().decode(T.self, from: JSONEncoder().encode(v)), v) }
         try round(TilesPrefs()); try round(TrackpadPrefs()); try round(DockPrefs()); try round(MenuBarPrefs(items: [.cpu], styles: [.cpu: .both], repos: ["/a"])); try round(IslandPrefs()); try round(ClipboardPrefs())
     }
+    @MainActor func testCompactItemsAreNarrowAndHoldStill() {
+        SystemMonitor.shared.want("test"); defer { SystemMonitor.shared.drop("test") }
+        for k in MenuBarItem.allCases where k.shortName != nil {
+            let f = MenuBarFace(k, style: .compact)
+            XCTAssertEqual(f.text, "", "all in one picture"); XCTAssertLessThanOrEqual(f.image?.size.width ?? 99, k == .disk ? 44 : 31, k.title)
+        }
+        for (n, s) in [(5_560_000_000, "5.6 GB"), (48_200_000_000, "48 GB"), (1_240_000_000_000, "1.2 TB")] as [(Int64, String)] { XCTAssertEqual(Figure.shortSize(n), s) }
+        func width(_ v: String) -> CGFloat? { var f = MenuBarFace(.cpu, style: .compact); f.art = .named("CPU", v, widest: "99%"); return f.image?.size.width }
+        XCTAssertEqual(width("3%"), width("100"))
+        for (n, s) in [(0.0, "0K"), (212_400, "212K"), (999_900, "1.0M"), (1_840_000, "1.8M"), (42_000_000, "42M")] { XCTAssertEqual(Figure.shortSpeed(n), s) }
+    }
+    @MainActor func testTemperatureReadsThisMac() {
+        let t = Temperature.shared
+        t.want("test"); let end = Date() + 4; while t.processor == nil, Date() < end { RunLoop.main.run(until: Date() + 0.05) }; t.drop("test")
+        XCTAssertGreaterThan(t.processor ?? 0, 15); XCTAssertLessThan(t.processor ?? 200, 115); XCTAssertGreaterThan(t.graphics ?? 0, 15); XCTAssertEqual(Temperature.text(61.6), "62°"); XCTAssertEqual(Temperature.text(nil), "–")
+    }
     @MainActor func testTheMonitorReadsThisMac() {
         let m = SystemMonitor.shared
         m.want("test"); RunLoop.main.run(until: Date() + 2.6); m.drop("test")

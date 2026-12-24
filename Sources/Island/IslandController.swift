@@ -22,8 +22,13 @@ final class IslandController: SillModule {
         guard !running else { return }
         running = true
         build()
+        model.onSelect = { if $0 == .terminal { IslandTerminal.shared.takeKeyboard() } }
         observers = [NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.build() }
+        }, NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] n in
+            // Typing kept it open; now something else has the keyboard.
+            let window = n.object as? NSWindow
+            MainActor.assumeIsolated { if let self, window === self.panel { self.pointerMoved() } }
         }]
         prefsChanged()
         watch += 1
@@ -37,6 +42,7 @@ final class IslandController: SillModule {
         panel?.orderOut(nil)
         panel = nil
         NowPlaying.shared.drop("island")
+        IslandTerminal.shared.end()
     }
 
     func prefsChanged() {
@@ -55,6 +61,7 @@ final class IslandController: SillModule {
         model.isOpen = false
         let p = FloatingPanel(level: NSWindow.Level(Int(CGWindowLevelForKey(.mainMenuWindow)) + 3), takesKeys: true)
         p.becomesKeyOnlyIfNeeded = true
+        p.onClose = { [weak self] in self?.close() }
         // Without a notch there's nothing to hide behind, so stay out of full-screen video.
         if !model.place.hasNotch { p.collectionBehavior.remove(.fullScreenAuxiliary) }
         let host = IslandHost(rootView: IslandView(model: model))
@@ -131,14 +138,27 @@ final class IslandController: SillModule {
             self.closeWork = nil
             // Dragging the scrubber or a file out can leave the island for a moment.
             if NSEvent.pressedMouseButtons != 0 { self.scheduleClose(); return }
-            if self.hot.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) { return }
-            self.model.isOpen = false
-            self.model.dropping = false
-            self.panel?.makeFirstResponder(nil)
-            self.panel?.resignKey()
+            if self.isTyping || self.hot.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) { return }
+            self.close()
         } }
         closeWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
+    /// While you write in the note or the terminal, the pointer can go where it likes. A click somewhere else, or ⌘W, closes the island.
+    private var isTyping: Bool {
+        guard let panel, panel.isKeyWindow else { return false }
+        return panel.firstResponder is NSTextView || (panel.firstResponder != nil && panel.firstResponder === IslandTerminal.shared.view)
+    }
+
+    func close() {
+        model.isOpen = false
+        model.dropping = false
+        guard let panel, panel.isKeyWindow else { return }
+        // Stepping out and back in gives the keyboard to the app in front again.
+        panel.makeFirstResponder(nil)
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
     }
 
     fileprivate func fileDrag(entered: Bool) {

@@ -6,6 +6,7 @@ MainActor.assumeIsolated {
         Snapshots.run(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
     }
     if CommandLine.arguments.contains("--selftest") { SelfTest.run() }
+    if CommandLine.arguments.contains("--ask") { SelfTest.ask() }
     #endif
     let app = NSApplication.shared
     let delegate = AppDelegate()

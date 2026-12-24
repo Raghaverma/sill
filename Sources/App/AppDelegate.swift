@@ -9,8 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         guard !testing else { return }
-        // A second copy would fight the first over the Dock and the shortcuts.
-        if let id = Bundle.main.bundleIdentifier, let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current }) {
+        // A second copy would fight the first over the Dock and the shortcuts. One with its own data folder is a test.
+        if ProcessInfo.processInfo.environment["SILL_FOLDER"] == nil, let id = Bundle.main.bundleIdentifier, let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current }) {
             other.activate()
             exit(0)
         }
@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !Prefs.shared.enabled.contains(.dock) { MacDock.restore() }
         if !Prefs.shared.enabled.contains(.tiles) { MacTiling.restore() }
 
+        NSApp.mainMenu = Self.keyMenu()
         makeMenu()
         Prefs.shared.onChange = { Modules.shared.apply() }
         Permissions.shared.onChange = { Modules.shared.restartForPermission() }
@@ -57,6 +58,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let muted = Volume.muted, v = Double(Volume.level ?? 0)
             Signs.shared.post(Sign(symbol: muted || v == 0 ? "speaker.slash.fill" : v < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill", text: "Volume", level: muted ? 0 : v))
         }, device: { Signs.shared.post(Sign(symbol: "hifispeaker.fill", text: Volume.deviceName)) })
+    }
+
+    /// Never seen, because Sill has no menu bar of its own, but ⌘C, ⌘V, ⌘A and the rest only reach a text field through one.
+    /// ⌘Q isn't here: with the keyboard in the island it would quit Sill when you meant the app in front.
+    static func keyMenu() -> NSMenu {
+        let bar = NSMenu()
+        func add(_ title: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags)]) {
+            let menu = NSMenu(title: title), holder = NSMenuItem()
+            for (name, action, key, flags) in items {
+                let i = NSMenuItem(title: name, action: action, keyEquivalent: key)
+                i.keyEquivalentModifierMask = flags
+                menu.addItem(i)
+            }
+            holder.submenu = menu
+            bar.addItem(holder)
+        }
+        add("Sill", [("Settings…", #selector(openSettings), ",", .command)])
+        add("Edit", [("Undo", Selector(("undo:")), "z", .command), ("Redo", Selector(("redo:")), "z", [.command, .shift]), ("Cut", #selector(NSText.cut(_:)), "x", .command),
+                     ("Copy", #selector(NSText.copy(_:)), "c", .command), ("Paste", #selector(NSText.paste(_:)), "v", .command), ("Select All", #selector(NSText.selectAll(_:)), "a", .command)])
+        add("Window", [("Close", #selector(NSWindow.performClose(_:)), "w", .command), ("Minimise", #selector(NSWindow.performMiniaturize(_:)), "m", .command)])
+        return bar
     }
 
     private func makeMenu() {

@@ -19,6 +19,7 @@ struct IslandView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: model.isOpen)
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: model.wing)
+        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: model.tab)
         .animation(.snappy(duration: 0.2), value: model.live)
         .environment(\.colorScheme, .dark)
     }
@@ -94,10 +95,11 @@ private struct OpenIsland: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 2) {
-                ForEach(Prefs.shared.island.tabs) { tab in
-                    Button { model.tab = tab } label: {
-                        Image(systemName: tab.symbol).font(.system(size: 12, weight: .semibold)).frame(width: 25, height: 24)
+            let tabs = Prefs.shared.island.tabs
+            HStack(spacing: 0) {
+                ForEach(tabs) { tab in
+                    Button { model.tab = tab; model.onSelect?(tab) } label: {
+                        Image(systemName: tab.symbol).font(.system(size: 12, weight: .semibold)).frame(width: model.place.tabWidth(tabs.count), height: 24)
                             .foregroundStyle(model.tab == tab ? Color.sill : .white.opacity(0.55)).contentShape(.rect)
                     }
                     .buttonStyle(.plain).help(tab.title).accessibilityLabel(tab.title)
@@ -105,7 +107,7 @@ private struct OpenIsland: View {
                 Spacer(minLength: 0)
                 if let b = battery {
                     Text("\(b.level)%").font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.white.opacity(0.7))
-                    Image(systemName: b.pluggedIn ? "bolt.fill" : "battery.75percent").font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                    Image(systemName: b.pluggedIn ? "bolt.fill" : "battery.75percent").font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).padding(.leading, 3)
                 }
                 Button("Keep Awake", systemImage: KeepAwake.shared.isOn ? "cup.and.saucer.fill" : "cup.and.saucer") { KeepAwake.shared.toggle() }
                     .labelStyle(.iconOnly).buttonStyle(.plain).font(.system(size: 12)).frame(width: 26, height: 24)
@@ -113,7 +115,7 @@ private struct OpenIsland: View {
             }
             .padding(.horizontal, 14).frame(height: model.place.hasNotch ? model.place.notch.height : 32)
 
-            content.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 18)
+            content.padding(.horizontal, model.tab == .terminal ? 14 : 20).padding(.top, model.tab == .terminal ? 4 : 10).padding(.bottom, model.tab == .terminal ? 0 : 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .foregroundStyle(.white)
@@ -150,9 +152,40 @@ private struct OpenIsland: View {
                 .scrollIndicators(.never)
             }
         case .clipboard: ClipTab()
-        case .notes: NoteCard(size: CGSize(width: 520, height: 165))
+        case .notes: NoteCard(size: CGSize(width: 600, height: 160))
+        case .terminal: TerminalTab()
+        case .ai: AIUsageView(isWide: true)
         case .stats: StatsTab()
         }
+    }
+}
+
+private struct TerminalTab: View {
+    private var terminal: IslandTerminal { .shared }
+    var body: some View {
+        ZStack {
+            if let view = terminal.view { ShellBox(view: view).id(ObjectIdentifier(view)) }
+            if terminal.hasEnded {
+                VStack(spacing: 10) {
+                    Text("The shell has ended").font(.system(size: 14, weight: .semibold))
+                    Button("Start a New One") { terminal.start(); terminal.takeKeyboard() }.controlSize(.small)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.75))
+            }
+        }
+        .frame(width: IslandTerminal.size.width, height: IslandTerminal.size.height)
+        .onAppear { if terminal.view == nil { terminal.start() } }
+    }
+}
+
+/// Holds the one terminal view. It keeps its size while the island grows around it, so the shell isn't told about every step.
+private struct ShellBox: NSViewRepresentable {
+    var view: NSView
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ box: NSView, context: Context) {
+        guard view.superview !== box else { return }
+        view.frame = CGRect(origin: .zero, size: IslandTerminal.size)
+        box.addSubview(view)
     }
 }
 

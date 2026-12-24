@@ -3,11 +3,14 @@ options:
   bundleIdPrefix: in.raghav
   deploymentTarget: { macOS: "26.0" }
   createIntermediateGroups: true
+packages:
+  # The terminal emulator behind the island's Terminal tab. MIT licence.
+  SwiftTerm: { url: "https://github.com/migueldeicaza/SwiftTerm", exactVersion: 1.99.6 }
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "2"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "Apple Development"
     DEVELOPMENT_TEAM: 639GX2Q5JJ
@@ -23,10 +26,13 @@ targets:
       - Sources
       - path: Resources
         buildPhase: resources
+    dependencies: [{ package: SwiftTerm }]
     info:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: Sill
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleIconFile: Sill
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities

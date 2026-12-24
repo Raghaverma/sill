@@ -2,7 +2,7 @@ import AppKit
 
 /// Runs a command off the main thread and hands back what it printed. Nil if it failed or took too long.
 enum Shell {
-    static func run(_ path: String, _ args: [String], env: [String: String] = [:], timeout: Double = 8) async -> String? {
+    static func run(_ path: String, _ args: [String], env: [String: String] = [:], in folder: URL? = nil, timeout: Double = 8) async -> String? {
         await withCheckedContinuation { c in
             DispatchQueue.global(qos: .utility).async {
                 let p = Process(), out = Pipe()
@@ -12,6 +12,7 @@ enum Shell {
                 p.standardOutput = out
                 p.standardError = FileHandle.nullDevice
                 p.standardInput = FileHandle.nullDevice
+                p.currentDirectoryURL = folder
                 do { try p.run() } catch { c.resume(returning: nil); return }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if p.isRunning { p.terminate() } }
                 let data = out.fileHandleForReading.readDataToEndOfFile()

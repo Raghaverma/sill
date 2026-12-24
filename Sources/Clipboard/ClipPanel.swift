@@ -92,6 +92,7 @@ final class ClipboardController: SillModule {
         model.reset()
         let p = FloatingPanel(level: .modalPanel, takesKeys: true)
         p.contentView = ClickableHost(rootView: ClipPanelView(model: model, controller: self))
+        p.onClose = { [weak self] in self?.close() }
         // Keeps the history out of screenshots and most screen sharing.
         p.sharingType = .none
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main

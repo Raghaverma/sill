@@ -3,6 +3,8 @@ import SwiftUI
 /// A window that floats over everything and never takes the front app away.
 final class FloatingPanel: NSPanel {
     var takesKeys = false
+    var onClose: (() -> Void)?
+    override func performClose(_ sender: Any?) { onClose?() }
     override var canBecomeKey: Bool { takesKeys }
     override var canBecomeMain: Bool { false }
 
@@ -54,6 +56,7 @@ final class CardPanel {
     func show<V: View>(_ owner: String, anchor: NSRect, below: Bool, @ViewBuilder content: () -> V) {
         close()
         let p = FloatingPanel(level: .popUpMenu, takesKeys: true)
+        p.onClose = { CardPanel.shared.close() }
         let host = ClickableHost(rootView: AnyView(content().modifier(CardChrome()).padding(24)))
         host.sizingOptions = [.intrinsicContentSize]
         p.contentView = host

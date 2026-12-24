@@ -206,6 +206,30 @@ enum Figure {
         default: String(format: "%.1f MB/s", n / 1_000_000)
         }
     }
+    /// 1,284, then 12.9K, 4.2M and 1.6B.
+    static func compact(_ n: Int) -> String {
+        func short(_ v: Double, _ unit: String) -> String { (v < 99.95 ? String(format: "%.1f", v) : String(format: "%.0f", v)).replacingOccurrences(of: ".0", with: "") + unit }
+        return switch n {
+        case ..<10_000: n.formatted()
+        case ..<999_500: short(Double(n) / 1e3, "K")
+        case ..<999_500_000: short(Double(n) / 1e6, "M")
+        default: short(Double(n) / 1e9, "B")
+        }
+    }
+    /// 5.6 GB, 48 GB, 1.2 TB.
+    static func shortSize(_ n: Int64) -> String {
+        let gb = Double(n) / 1e9
+        return gb < 9.95 ? String(format: "%.1f GB", gb) : gb < 999.5 ? String(format: "%.0f GB", gb) : String(format: "%.1f TB", gb / 1000)
+    }
+    /// Short enough to stack in the menu bar: 0K, 212K, 1.8M.
+    static func shortSpeed(_ n: Double) -> String {
+        switch n {
+        case ..<1_000: "0K"
+        case ..<999_500: "\(Int((n / 1e3).rounded()))K"
+        case ..<9_950_000: String(format: "%.1fM", n / 1e6)
+        default: "\(Int((n / 1e6).rounded()))M"
+        }
+    }
     static func percent(_ n: Double) -> String { "\(Int((n * 100).rounded()))%" }
     static func minutes(_ m: Int) -> String { m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min" }
 }

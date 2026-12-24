@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum IslandTab: String, Codable, CaseIterable, Identifiable {
-    case home, timers, upNext, shelf, clipboard, notes, stats
+    case home, timers, upNext, shelf, clipboard, notes, terminal, ai, stats
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -11,6 +11,8 @@ enum IslandTab: String, Codable, CaseIterable, Identifiable {
         case .shelf: "Shelf"
         case .clipboard: "Clipboard"
         case .notes: "Note"
+        case .terminal: "Terminal"
+        case .ai: "AI Usage"
         case .stats: "Stats"
         }
     }
@@ -22,7 +24,17 @@ enum IslandTab: String, Codable, CaseIterable, Identifiable {
         case .shelf: "tray"
         case .clipboard: "doc.on.clipboard"
         case .notes: "note.text"
+        case .terminal: "terminal"
+        case .ai: "sparkles"
         case .stats: "gauge.with.dots.needle.50percent"
+        }
+    }
+    /// How far the island comes down for each tab, below the notch.
+    var height: CGFloat {
+        switch self {
+        case .terminal: 322
+        case .ai: 218
+        default: 190
         }
     }
 }
@@ -54,7 +66,7 @@ final class Signs {
 struct IslandPlace: Equatable {
     var hasNotch: Bool
     var notch: CGSize
-    static let open = CGSize(width: 560, height: 190)
+    static let openWidth: CGFloat = 640
 
     init(hasNotch: Bool, notch: CGSize) { self.hasNotch = hasNotch; self.notch = notch }
 
@@ -70,8 +82,14 @@ struct IslandPlace: Equatable {
     /// Space above the island: none under a notch, a sliver on other screens.
     var top: CGFloat { hasNotch ? 0 : 3 }
 
-    func size(open: Bool, wing: CGFloat) -> CGSize {
-        if open { return CGSize(width: Self.open.width, height: Self.open.height + (hasNotch ? notch.height : 32)) }
+    /// How wide each tab's button can be. All of them have to fit left of the notch, because nothing can be seen behind it.
+    func tabWidth(_ count: Int) -> CGFloat {
+        let room = hasNotch ? (Self.openWidth - notch.width) / 2 - 14 - 6 : Self.openWidth * 0.6
+        return min(28, room / CGFloat(max(count, 1)))
+    }
+
+    func size(open: Bool, wing: CGFloat, tab: IslandTab = .home) -> CGSize {
+        if open { return CGSize(width: Self.openWidth, height: tab.height + (hasNotch ? notch.height : 32)) }
         return CGSize(width: notch.width + wing * 2, height: notch.height)
     }
 }
@@ -82,6 +100,8 @@ final class IslandModel {
     var tab: IslandTab = .home
     var place = IslandPlace(hasNotch: true, notch: CGSize(width: 180, height: 32))
     var dropping = false
+    /// Set by the controller, which has to do more than switch for some tabs.
+    @ObservationIgnored var onSelect: ((IslandTab) -> Void)?
 
     enum Live: Equatable { case none, sign(Sign), timer, music }
 
@@ -103,7 +123,7 @@ final class IslandModel {
         }
     }
 
-    var size: CGSize { place.size(open: isOpen, wing: wing) }
+    var size: CGSize { place.size(open: isOpen, wing: wing, tab: tab) }
 }
 
 /// The notch's outline: square with the screen's edge on top, with small flares, and round below.

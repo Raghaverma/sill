@@ -294,6 +294,12 @@ struct WidgetFace: View {
         case .shelf: symbol(store.shelf.isEmpty ? "tray" : "tray.full").overlay(alignment: .topTrailing) { count(store.shelf.count) }
         case .note: symbol("note.text", dim: store.note.isEmpty)
         case .todos: symbol("checklist").overlay(alignment: .topTrailing) { count(store.openTodos) }
+        case .ai:
+            if let l = AIUsage.shared.tightest {
+                Ring(value: l.used, width: 3.5, color: l.isNearlyUsedUp ? .red : .sill)
+                    .overlay { VStack(spacing: 0) { Image(systemName: "sparkles").font(.system(size: size * 0.18)); Text("\(Int((l.used * 100).rounded()))").font(.system(size: size * 0.25, weight: .semibold)).monospacedDigit() } }
+                    .frame(width: size, height: size)
+            } else { symbol("sparkles", dim: true) }
         case .keepAwake: symbol(KeepAwake.shared.isOn ? "cup.and.saucer.fill" : "cup.and.saucer", tint: KeepAwake.shared.isOn)
         }
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum DockWidget: String, Codable, CaseIterable, Identifiable {
-    case nowPlaying, timer, activity, battery, clock, upNext, downloads, shelf, note, todos, keepAwake
+    case nowPlaying, timer, activity, battery, clock, upNext, downloads, shelf, note, todos, keepAwake, ai
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -16,6 +16,7 @@ enum DockWidget: String, Codable, CaseIterable, Identifiable {
         case .note: "Note"
         case .todos: "To-Dos"
         case .keepAwake: "Keep Awake"
+        case .ai: "AI Usage"
         }
     }
     var symbol: String {
@@ -31,6 +32,7 @@ enum DockWidget: String, Codable, CaseIterable, Identifiable {
         case .note: "note.text"
         case .todos: "checklist"
         case .keepAwake: "cup.and.saucer"
+        case .ai: "sparkles"
         }
     }
 }

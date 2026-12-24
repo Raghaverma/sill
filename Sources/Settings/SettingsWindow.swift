@@ -220,14 +220,18 @@ private struct IslandPage: View {
                 Toggle(isOn: $prefs.island.showSigns) { Text("Show short messages"); Text("Volume, charging, headphones and finished timers.") }
                 Toggle("Open when the pointer rests on it", isOn: $prefs.island.openOnHover)
             }
-            Section("Tabs") {
+            Section {
                 ForEach(IslandTab.allCases) { t in
-                    Toggle(isOn: Binding(get: { prefs.island.tabs.contains(t) }, set: { on in
-                        prefs.island.tabs = IslandTab.allCases.filter { $0 == t ? on : prefs.island.tabs.contains($0) }
+                    Toggle(isOn: Binding(get: { !prefs.island.hidden.contains(t) }, set: { on in
+                        prefs.island.hidden.removeAll { $0 == t }
+                        if !on { prefs.island.hidden.append(t) }
                     })) { SwiftUI.Label(t.title, systemImage: t.symbol) }
                     .disabled(prefs.island.tabs == [t])
                 }
-            }
+            } header: { Text("Tabs") } footer: { Text("What you run in the Terminal tab has the same permissions you’ve given Sill. Programs in it can’t read your clipboard.") }
+            Section {
+                Toggle(isOn: $prefs.general.freshLimits) { Text("Keep limits fresh"); Text("When you open AI Usage and the figures are over ten minutes old, Sill runs your own claude tool to update them. That goes online and uses no tokens.") }
+            } header: { Text("AI Usage") } footer: { Text("Sill reads the limits, times and token counts Claude Code keeps on this Mac. It never keeps your prompts or its answers, and never sees your sign-in.") }
         }
         .formStyle(.grouped)
     }
@@ -397,7 +401,7 @@ struct ComboField: View {
 
 private struct MenuBarPage: View {
     @Bindable private var prefs = Prefs.shared
-    private let groups: [(String, [MenuBarItem])] = [("Your Mac", [.overview, .cpu, .memory, .disk, .network, .battery, .uptime]), ("Your code", [.git, .servers]),
+    private let groups: [(String, [MenuBarItem])] = [("Your Mac", [.overview, .cpu, .memory, .temperature, .disk, .network, .battery, .uptime]), ("Your code", [.git, .servers, .ai]),
                                                      ("Your day", [.nowPlaying, .timers, .date, .keepAwake, .todos, .note, .colors, .appearance])]
     var body: some View {
         Form {
@@ -409,8 +413,8 @@ private struct MenuBarPage: View {
                             Toggle(isOn: Binding(get: { prefs.menubar.items.contains(i) }, set: { on in
                                 if on { prefs.menubar.items.append(i) } else { prefs.menubar.items.removeAll { $0 == i } }
                             })) { SwiftUI.Label { Text(i.title); Text(i.detail).font(.callout).foregroundStyle(.secondary) } icon: { Image(systemName: i.symbol) } }
-                            if i.hasGraph, prefs.menubar.items.contains(i) {
-                                Picker("Show", selection: Binding(get: { prefs.menubar.styles[i] ?? .figure }, set: { prefs.menubar.styles[i] = $0 })) { ForEach(MenuBarStyle.allCases, id: \.self) { Text($0.title).tag($0) } }.labelsHidden().fixedSize()
+                            if !i.styles.isEmpty, prefs.menubar.items.contains(i) {
+                                Picker("Show", selection: Binding(get: { prefs.menubar.styles[i] ?? i.defaultStyle }, set: { prefs.menubar.styles[i] = $0 })) { ForEach(i.styles, id: \.self) { Text($0.title).tag($0) } }.labelsHidden().fixedSize()
                             }
                         }
                     }

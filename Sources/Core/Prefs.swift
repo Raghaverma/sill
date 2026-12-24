@@ -50,11 +50,28 @@ enum ModuleID: String, CaseIterable, Identifiable, Codable {
 }
 
 struct IslandPrefs: Codable, Equatable {
-    var tabs: [IslandTab] = IslandTab.allCases
+    /// Tabs switched off. New ones start on, because they aren't in here.
+    var hidden: [IslandTab] = []
     var showMusic = true
     var showTimers = true
     var showSigns = true
     var openOnHover = true
+    var tabs: [IslandTab] { IslandTab.allCases.filter { !hidden.contains($0) } }
+
+    /// 1.0 saved the tabs that were on instead of the ones that were off.
+    static func upgraded(from name: String) -> IslandPrefs {
+        struct First: Decodable { var tabs: [IslandTab]?; var hidden: [IslandTab]? }
+        var p = Disk.load(over: IslandPrefs(), from: name)
+        if let old = Disk.load(First.self, from: name), old.hidden == nil, let on = old.tabs {
+            p.hidden = [.home, .timers, .upNext, .shelf, .clipboard, .notes, .stats].filter { !on.contains($0) }
+        }
+        return p
+    }
+}
+
+struct GeneralPrefs: Codable, Equatable {
+    /// Whether AI Usage may run the user's own claude tool to refresh its limits.
+    var freshLimits = true
 }
 
 struct DockPrefs: Codable, Equatable {
@@ -117,6 +134,7 @@ final class Prefs {
     var tiles: TilesPrefs { didSet { changed() } }
     var menubar: MenuBarPrefs { didSet { changed() } }
     var trackpad: TrackpadPrefs { didSet { changed() } }
+    var general: GeneralPrefs { didSet { changed() } }
 
     /// Called right after any setting changes, so running modules can follow.
     @ObservationIgnored var onChange: (() -> Void)?
@@ -124,12 +142,13 @@ final class Prefs {
 
     private init() {
         enabled = Disk.load(Set<ModuleID>.self, from: "settings/enabled.json") ?? [.island, .clipboard, .tiles, .menubar, .trackpad]
-        island = Disk.load(IslandPrefs.self, from: "settings/island.json") ?? .init()
-        dock = Disk.load(DockPrefs.self, from: "settings/dock.json") ?? .init()
-        clipboard = Disk.load(ClipboardPrefs.self, from: "settings/clipboard.json") ?? .init()
-        tiles = Disk.load(TilesPrefs.self, from: "settings/tiles.json") ?? .init()
-        menubar = Disk.load(MenuBarPrefs.self, from: "settings/menubar.json") ?? .init()
-        trackpad = Disk.load(TrackpadPrefs.self, from: "settings/trackpad.json") ?? .init()
+        island = IslandPrefs.upgraded(from: "settings/island.json")
+        dock = Disk.load(over: DockPrefs(), from: "settings/dock.json")
+        clipboard = Disk.load(over: ClipboardPrefs(), from: "settings/clipboard.json")
+        tiles = Disk.load(over: TilesPrefs(), from: "settings/tiles.json")
+        menubar = Disk.load(over: MenuBarPrefs(), from: "settings/menubar.json")
+        trackpad = Disk.load(over: TrackpadPrefs(), from: "settings/trackpad.json")
+        general = Disk.load(over: GeneralPrefs(), from: "settings/general.json")
     }
 
     private func changed() {
@@ -150,5 +169,6 @@ final class Prefs {
         Disk.save(tiles, to: "settings/tiles.json")
         Disk.save(menubar, to: "settings/menubar.json")
         Disk.save(trackpad, to: "settings/trackpad.json")
+        Disk.save(general, to: "settings/general.json")
     }
 }

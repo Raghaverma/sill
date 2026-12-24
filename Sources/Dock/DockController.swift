@@ -47,6 +47,7 @@ final class DockController: SillModule {
         panel = nil
         NowPlaying.shared.drop("dock")
         SystemMonitor.shared.drop("dock")
+        AIUsage.shared.drop("dock")
         MacDock.restore()
     }
 
@@ -56,6 +57,7 @@ final class DockController: SillModule {
         p.hideMacDock ? MacDock.hide() : MacDock.restore()
         p.widgets.contains(.nowPlaying) ? NowPlaying.shared.want("dock") : NowPlaying.shared.drop("dock")
         p.widgets.contains(.activity) ? SystemMonitor.shared.want("dock") : SystemMonitor.shared.drop("dock")
+        p.widgets.contains(.ai) ? AIUsage.shared.want("dock") : AIUsage.shared.drop("dock")
         if p.widgets.contains(.upNext) { Agenda.shared.refresh() }
         if !p.showBadges { model.badges = [:] }
         model.refresh()
@@ -189,6 +191,7 @@ struct DockCard: View {
         case .shelf: ShelfCard()
         case .note: NoteCard()
         case .todos: TodoCard()
+        case .ai: AIUsageView()
         case .keepAwake:
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Keep your Mac awake", isOn: Binding(get: { KeepAwake.shared.isOn }, set: { $0 ? KeepAwake.shared.on() : KeepAwake.shared.off() })).toggleStyle(.switch).font(.system(size: 13, weight: .semibold))

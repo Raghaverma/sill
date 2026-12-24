@@ -28,6 +28,8 @@ final class MenuBarController: NSObject, SillModule {
         shown = [:]
         SystemMonitor.shared.drop("menubar")
         NowPlaying.shared.drop("menubar")
+        Temperature.shared.drop("menubar")
+        AIUsage.shared.drop("menubar")
     }
 
     func prefsChanged() {
@@ -47,6 +49,8 @@ final class MenuBarController: NSObject, SillModule {
         }
         want.contains(where: \.needsMonitor) ? SystemMonitor.shared.want("menubar") : SystemMonitor.shared.drop("menubar")
         want.contains(.nowPlaying) ? NowPlaying.shared.want("menubar") : NowPlaying.shared.drop("menubar")
+        want.contains(.temperature) ? Temperature.shared.want("menubar") : Temperature.shared.drop("menubar")
+        want.contains(.ai) ? AIUsage.shared.want("menubar") : AIUsage.shared.drop("menubar")
         shown = [:]
         ticks = 0
         tick()
@@ -57,15 +61,20 @@ final class MenuBarController: NSObject, SillModule {
         if ticks % 10 == 0, items[.servers] != nil { DevTools.shared.readServers() }
         ticks += 1
         for (k, s) in items {
-            let face = MenuBarFace(k, style: Prefs.shared.menubar.styles[k] ?? .figure)
+            let face = MenuBarFace(k, style: Prefs.shared.menubar.styles[k] ?? k.defaultStyle)
             guard shown[k] != face, let b = s.button else { continue }
             shown[k] = face
             b.image = face.image
             b.imagePosition = face.text.isEmpty ? .imageOnly : .imageLeading
             b.attributedTitle = NSAttributedString(string: face.text.isEmpty ? "" : " " + face.text, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .baselineOffset: 0.5])
-            b.setAccessibilityValue(face.text)
+            b.setAccessibilityValue(face.spoken)
         }
     }
+
+    #if DEBUG
+    /// Where each item sits on screen, for the self-test.
+    var places: [MenuBarItem: NSRect] { items.compactMapValues { $0.button?.window?.frame } }
+    #endif
 
     @objc private func clicked(_ sender: NSStatusBarButton) {
         guard let raw = sender.identifier?.rawValue, let k = MenuBarItem(rawValue: raw), let window = sender.window else { return }
@@ -96,9 +105,16 @@ enum ColorPicker {
 
 /// What one item shows right now. Comparing these keeps the menu bar still when nothing changed.
 struct MenuBarFace: Equatable {
-    enum Art: Equatable { case symbol(String), bars([Int]), graph([Int]) }
+    enum Art: Equatable {
+        case symbol(String), bars([Int]), graph([Int])
+        /// A name above a figure, always as wide as the widest figure it can show.
+        case named(String, String, widest: String)
+        case lines(String, String, widest: String)
+    }
     var art: Art
     var text = ""
+    /// For VoiceOver, because a drawn figure can't be read.
+    var spoken = ""
 
     @MainActor init(_ k: MenuBarItem, style: MenuBarStyle) {
         let mac = SystemMonitor.shared, store = SharedStore.shared
@@ -111,12 +127,14 @@ struct MenuBarFace: Equatable {
         case .cpu: text = pad(Figure.percent(mac.cpu), 3); if style != .figure { art = graph(mac.cpuHistory, 1) }
         case .memory: text = pad(Figure.percent(mac.memory), 3); if style != .figure { art = graph(mac.memoryHistory, 1) }
         case .network: text = pad(Figure.speed(max(mac.down, mac.up)), 9); if style != .figure { art = graph(mac.downHistory, max(mac.downHistory.max() ?? 1, 100_000)) }
+        case .temperature: text = pad(Temperature.text(Temperature.shared.processor), 3)
         case .disk: text = Figure.bytes(mac.diskFree)
         case .battery:
             if let b = mac.battery { text = "\(b.level)%"; art = .symbol(b.pluggedIn ? "battery.100percent.bolt" : b.level > 87 ? "battery.100percent" : b.level > 62 ? "battery.75percent" : b.level > 37 ? "battery.50percent" : b.level > 12 ? "battery.25percent" : "battery.0percent") }
         case .uptime: let h = Int(ProcessInfo.processInfo.systemUptime / 3600); text = h >= 24 ? "\(h / 24)d \(h % 24)h" : "\(h)h"
         case .git: if let g = DevTools.shared.repos.first { text = g.failed ? "?" : g.branch + (g.changes > 0 ? " \(g.changes)" : "") + (g.ahead > 0 ? " ↑\(g.ahead)" : "") + (g.behind > 0 ? " ↓\(g.behind)" : "") }
         case .servers: text = "\(DevTools.shared.servers.count)"
+        case .ai: text = pad(AIUsage.shared.tightest.map { Figure.percent($0.used) } ?? "–", 3)
         case .nowPlaying: if let t = NowPlaying.shared.track { text = t.title.count > 22 ? t.title.prefix(21) + "…" : t.title; art = .symbol(t.playing ? "play.fill" : "pause.fill") }
         case .timers: if let t = TimerCenter.shared.next { text = t.remaining(at: Date()).clock }
         case .date: text = Date().formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
@@ -125,7 +143,18 @@ struct MenuBarFace: Equatable {
         case .note, .colors: break
         case .appearance: art = .symbol(Appearance.isDark ? "moon.fill" : "sun.max.fill")
         }
+        spoken = text.replacingOccurrences(of: "\u{2007}", with: "")
         if k.hasGraph, style == .graph { text = "" }
+        if style == .compact, let name = k.shortName {
+            switch k {
+            case .network: art = .lines("↓" + Figure.shortSpeed(mac.down), "↑" + Figure.shortSpeed(mac.up), widest: "↓9.9M")
+            case .disk: art = .named(name, Figure.shortSize(mac.diskFree), widest: "999 GB")
+            // At a hundred the sign goes, so the item never needs room for a fourth character.
+            case .battery: art = .named(mac.battery?.pluggedIn == true ? "⚡\u{FE0E}" + name : name, spoken == "100%" ? "100" : spoken, widest: "99%")
+            default: art = .named(name, spoken == "100%" ? "100" : spoken, widest: "99%")
+            }
+            text = ""
+        }
     }
 
     var image: NSImage? {
@@ -144,6 +173,10 @@ struct MenuBarFace: Equatable {
             }
             i.isTemplate = true
             return i
+        case .named(let name, let value, let widest): return Self.stack(name, .systemFont(ofSize: 7.5, weight: .bold), at: 11, value, .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium), at: -1.5, widest: widest)
+        case .lines(let a, let b, let widest):
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+            return Self.stack(a, font, at: 9, b, font, at: -0.5, widest: widest)
         case .graph(let v):
             let i = NSImage(size: NSSize(width: 36, height: 14), flipped: false) { _ in
                 NSColor.black.setFill()
@@ -156,12 +189,30 @@ struct MenuBarFace: Equatable {
     }
 }
 
+extension MenuBarFace {
+    /// One picture of a fixed size. A picture and a text side by side would make macOS lay out the whole item at every change.
+    fileprivate static func stack(_ top: String, _ topFont: NSFont, at topY: CGFloat, _ bottom: String, _ bottomFont: NSFont, at bottomY: CGFloat, widest: String) -> NSImage {
+        let a = NSAttributedString(string: top, attributes: [.font: topFont]), b = NSAttributedString(string: bottom, attributes: [.font: bottomFont])
+        let most = NSAttributedString(string: widest, attributes: [.font: bottomFont]).size().width
+        let width = ceil(max(a.size().width, most))
+        let i = NSImage(size: NSSize(width: width, height: 20), flipped: false) { _ in
+            a.draw(at: NSPoint(x: (width - a.size().width) / 2, y: topY))
+            b.draw(at: NSPoint(x: (width - b.size().width) / 2, y: bottomY))
+            return true
+        }
+        i.isTemplate = true
+        return i
+    }
+}
+
 struct MenuBarCard: View {
     var item: MenuBarItem
     var body: some View {
         switch item {
         case .overview, .cpu, .memory, .disk, .network: ActivityCard()
         case .battery: BatteryCard()
+        case .temperature: TemperatureCard()
+        case .ai: AIUsageView()
         case .nowPlaying: NowPlayingCard()
         case .timers: TimerCard()
         case .date: MonthCard()
