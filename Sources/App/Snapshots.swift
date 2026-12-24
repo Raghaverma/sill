@@ -4,20 +4,28 @@ import SwiftUI
 /// Draws every surface with made-up data and saves pictures of Sill's own windows. They sit behind the desktop, so nothing shows on screen.
 @MainActor
 enum Snapshots {
-    static func run(to folder: URL) -> Never {
+    /// Made-up data for everything, kept away from the user's own.
+    static func prepare(_ folder: URL) {
         Disk.folder = FileManager.default.temporaryDirectory.appendingPathComponent("sill-snapshots-\(ProcessInfo.processInfo.processIdentifier)")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         app.finishLaunching()
 
-        SystemMonitor.shared.fake(); NowPlaying.shared.fake(); Agenda.shared.fake(); DevTools.shared.fake(); ClipHistory.shared.fake(); AIUsage.shared.fake(); Temperature.shared.fake()
+        SystemMonitor.shared.fake(); NowPlaying.shared.fake(); Agenda.shared.fake(); DevTools.shared.fake(); ClipHistory.shared.fake(); AIUsage.shared.fake(); Temperature.shared.fake(); TopApps.fake()
         Permissions.shared.fake(true)
         SharedStore.shared.note = "Paint for the hall, two litres.\nAsk Anu about Thursday."
         SharedStore.shared.todos = [Todo(text: "Book the hall"), Todo(text: "Send the invitations"), Todo(text: "Order flowers", done: true)]
         TimerCenter.shared.start(minutes: 25, label: "Focus")
         Prefs.shared.enabled = Set(ModuleID.allCases)
+        let prompt = "\\033[1;36m~/Desktop/garden\\033[0m on \\033[1;35m\u{e0a0} main\\033[0m\\n\\033[1;32m➜\\033[0m "
+        IslandTerminal.shared.start(["/bin/sh", "-c", "printf '" + prompt + "git status --short\\n\\033[32mM\\033[0m  beds/tomatoes.md\\n \\033[31mM\\033[0m notes.md\\n\\033[31m??\\033[0m seeds/basil.md\\n\\n"
+            + prompt + "npm test\\n\\n  \\033[32m✓\\033[0m waters the beds \\033[90m(12 ms)\\033[0m\\n  \\033[32m✓\\033[0m keeps the slugs out \\033[90m(31 ms)\\033[0m\\n  \\033[32m✓\\033[0m picks only the ripe ones \\033[90m(8 ms)\\033[0m\\n\\n  \\033[1;32m3 passing\\033[0m \\033[90m(51 ms)\\033[0m\\n\\n"
+            + prompt + "'; sleep 60"])
+    }
 
+    static func run(to folder: URL) -> Never {
+        prepare(folder)
         let notch = CGSize(width: 184, height: 32)
         func island(_ open: Bool, _ tab: IslandTab = .home, notch has: Bool = true) -> some View {
             let m = IslandModel()
@@ -43,7 +51,6 @@ enum Snapshots {
 
         shoot("island-closed", island(false), 460, 60, folder)
         shoot("island-pill", island(false, notch: false), 460, 60, folder)
-        IslandTerminal.shared.start(["/bin/sh", "-c", "printf '\\033[1;36m~/Desktop/garden\\033[0m on \\033[1;35m\u{e0a0} main\\033[0m\\n\\033[1;32m➜\\033[0m ls -l\\n'; ls -lG /System/Applications | head -12; printf '\\033[31mred \\033[32mgreen \\033[33myellow \\033[34mblue \\033[35mmagenta \\033[36mcyan \\033[90mgrey\\033[0m\\n\\033[1;32m➜\\033[0m '; sleep 40"])
         for t in IslandTab.allCases { shoot("island-" + t.rawValue, island(true, t), 720, t.height + 80, folder) }
         shoot("card-ai", AIUsageView().modifier(CardChrome()), 360, 560, folder)
         shoot("card-ai-light", AIUsageView().modifier(CardChrome()), 360, 560, folder, dark: false)
@@ -55,9 +62,10 @@ enum Snapshots {
         shoot("clipboard", ClipPanelView(model: clip), 880, 580, folder)
         shoot("clipboard-link-light", ClipPanelView(model: link), 880, 580, folder, dark: false)
         shoot("clipboard-change", ClipPanelView(model: change), 880, 580, folder)
-        let cards: [(String, AnyView)] = [("nowplaying", .init(NowPlayingCard())), ("timer", .init(TimerCard())), ("activity", .init(ActivityCard())), ("battery", .init(BatteryCard())), ("month", .init(MonthCard())),
+        let cards: [(String, AnyView)] = [("nowplaying", .init(NowPlayingCard())), ("timer", .init(TimerCard())), ("activity", .init(ActivityCard())), ("processor", .init(ProcessorCard())), ("memory", .init(MemoryCard())), ("network", .init(NetworkCard())), ("disk", .init(DiskCard())), ("battery", .init(BatteryCard())), ("month", .init(MonthCard())),
                                           ("todos", .init(TodoCard())), ("note", .init(NoteCard())), ("git", .init(GitCard())), ("servers", .init(ServersCard())), ("temperature", .init(TemperatureCard()))]
-        for (n, c) in cards { shoot("card-" + n, c.modifier(CardChrome()), 360, 380, folder, dark: n != "month") }
+        for (n, c) in cards { shoot("card-" + n, c.modifier(CardChrome()), 340, 610, folder, dark: n != "month") }
+        shoot("card-memory-light", MemoryCard().modifier(CardChrome()), 340, 610, folder, dark: false)
         shoot("pad-draw", PadView(model: pad).frame(width: 260, height: 170), 320, 230, folder)
         shoot("pad-slide", PadView(model: slide).frame(width: 260, height: 170), 320, 230, folder)
         shoot("snap", SnapPreview(title: "Left half").frame(width: 380, height: 260), 420, 300, folder)
@@ -82,18 +90,31 @@ enum Snapshots {
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1)
         window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
         let backdrop = LinearGradient(colors: dark ? [Color(red: 0.13, green: 0.17, blue: 0.29), Color(red: 0.42, green: 0.30, blue: 0.40), Color(red: 0.80, green: 0.50, blue: 0.34)]
                                       : [Color(red: 0.74, green: 0.84, blue: 0.93), Color(red: 0.96, green: 0.88, blue: 0.80)], startPoint: .topLeading, endPoint: .bottomTrailing)
         window.contentView = NSHostingView(rootView: ZStack { if !plain { backdrop }; view }.frame(width: w, height: h))
         window.orderFrontRegardless()
         RunLoop.main.run(until: Date().addingTimeInterval(0.35))
-        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        if let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
-           let image = unsafeBitCast(f, to: Capture.self)(.null, CGWindowListOption.optionIncludingWindow.rawValue, UInt32(window.windowNumber), CGWindowImageOption.boundsIgnoreFraming.rawValue | CGWindowImageOption.bestResolution.rawValue)?.takeRetainedValue() {
-            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png"))
-            print(name, image.width, image.height)
-        } else { print(name, "failed") }
+        save(window, as: name, in: folder)
         window.orderOut(nil)
+    }
+
+    /// A program may always take pictures of its own windows, so this needs no permission.
+    /// On a busy Mac macOS sometimes hands back a tiny, faint one, so each is checked and taken again if need be.
+    static func save(_ window: NSWindow, as name: String, in folder: URL) {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { print(name, "failed"); return }
+        for _ in 0..<6 {
+            let image = unsafeBitCast(f, to: Capture.self)(.null, CGWindowListOption.optionIncludingWindow.rawValue, UInt32(window.windowNumber), CGWindowImageOption.boundsIgnoreFraming.rawValue | CGWindowImageOption.bestResolution.rawValue)?.takeRetainedValue()
+            if let image, CGFloat(image.width) >= window.frame.width, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                try? png.write(to: folder.appendingPathComponent(name + ".png"))
+                print(name, image.width, image.height)
+                return
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        }
+        print(name, "failed")
     }
 }
 #endif

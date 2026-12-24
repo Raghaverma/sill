@@ -5,6 +5,7 @@ MainActor.assumeIsolated {
     if let i = CommandLine.arguments.firstIndex(of: "--snapshots"), CommandLine.arguments.count > i + 1 {
         Snapshots.run(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
     }
+    if let i = CommandLine.arguments.firstIndex(of: "--pictures"), CommandLine.arguments.count > i + 1 { Pictures.run(to: URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
     if CommandLine.arguments.contains("--selftest") { SelfTest.run() }
     if CommandLine.arguments.contains("--ask") { SelfTest.ask() }
     #endif
