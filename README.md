@@ -10,7 +10,7 @@ There's no account, and Sill itself never goes online. The one thing that can is
 scripts/build.sh install   # release build, copied to ~/Applications
 ```
 
-Needs Xcode and XcodeGen. The first build takes a few minutes because of SwiftTerm. Set `JOBS=2` to go easier on a Mac that's short of memory. It's signed with the personal Apple Development certificate, so macOS remembers the Accessibility permission between builds.
+Needs Xcode and XcodeGen. The first build takes a few minutes because of SwiftTerm. Set `JOBS=2` to go easier on a Mac that's short of memory. To build your own copy, put your team ID in `project.yml`, under `DEVELOPMENT_TEAM`. Signing with the same certificate each time lets macOS remember the Accessibility permission between builds.
 
 ## Modules
 
@@ -46,3 +46,7 @@ build/dd/Build/Products/Debug/Sill.app/Contents/MacOS/Sill --snapshots <folder> 
 ```
 
 `-skipPackagePluginValidation` lets SwiftTerm's build step run without asking. All it does is write the library's version into its code.
+
+## Licence
+
+[MIT](LICENSE). SwiftTerm is a separate project under its own MIT licence.
