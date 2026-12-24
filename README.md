@@ -12,7 +12,7 @@ Your notch does nothing. Your Dock opens apps and stops there. Your trackpad mov
 [![macOS 26 or later](https://img.shields.io/badge/macOS-26%20or%20later-2b2733?logo=apple&logoColor=white)](#-install)
 [![Apple silicon](https://img.shields.io/badge/Apple-silicon-2b2733)](#-install)
 [![Made with Swift](https://img.shields.io/badge/made%20with-Swift-f05138?logo=swift&logoColor=white)](#-build-and-test)
-[![Last commit](https://img.shields.io/github/last-commit/Raghaverma/sill?color=2b2733)](https://github.com/Raghaverma/sill/commits/main)
+[![Latest release](https://img.shields.io/github/v/release/Raghaverma/sill?label=latest&color=f29933)](https://github.com/Raghaverma/sill/releases/latest)
 
 ---
 
@@ -103,9 +103,30 @@ No notch? You get a small pill at the top of the screen instead.
 
 ## 🚀 Install
 
-**You'll need** a Mac with Apple silicon, macOS 26 or later, Xcode 26 or later, and [Homebrew](https://brew.sh).
+**You'll need** a Mac with Apple silicon and macOS 26 or later.
 
-There's no ready-made download yet, so you build Sill yourself. Don't worry, it's a few lines to paste:
+1. Download **[Sill.dmg](https://github.com/Raghaverma/sill/releases/latest/download/Sill.dmg)**.
+2. Open it and drag **Sill** into **Applications**.
+3. Get it past macOS, using either way below. You do this once for each version.
+
+> [!IMPORTANT]
+> Sill isn't notarized by Apple, because that takes a paid developer account. So the first time, macOS says it can't check Sill for malware and won't open it. That's expected. If you'd rather not take our word for it, all the code is here to read, and you can [build it yourself](#build-it-yourself).
+
+**The quick way.** Paste this into Terminal, then open Sill as usual. It takes off the mark macOS puts on downloads:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Sill.app
+```
+
+**The other way.** Try to open Sill and close the warning. Then go to **System Settings › Privacy & Security**, scroll down to the message about Sill, and click **Open Anyway**.
+
+### Updating
+
+Sill doesn't update itself yet. Quit it, download the new version and drag it over the old one. Your settings stay. Without an Apple certificate, macOS takes each version for a new app, so it asks for Accessibility again. It may also ask for your password so Sill can reach the key to your clipboard history. Choose **Always Allow**.
+
+### Build it yourself
+
+You'll also need Xcode 26 or later and [Homebrew](https://brew.sh). Then it's a few lines to paste, and a few minutes the first time. Go and make some tea. 🍵
 
 ```sh
 brew install xcodegen
@@ -115,10 +136,8 @@ ADHOC=1 scripts/build.sh install
 open ~/Applications/Sill.app
 ```
 
-The first build takes a few minutes. Go and make some tea. 🍵
-
 > [!NOTE]
-> `ADHOC=1` signs Sill for your Mac only, so you don't need an Apple developer account. The catch is that macOS asks for Sill's permissions again each time you rebuild. Got an Apple certificate? Put your team ID in `project.yml` under `DEVELOPMENT_TEAM`, leave out `ADHOC=1`, and it remembers.
+> `ADHOC=1` signs Sill for your Mac only, so you don't need an Apple developer account. Got an Apple certificate? Put your team ID in `project.yml` under `DEVELOPMENT_TEAM`, leave out `ADHOC=1`, and macOS remembers Sill's permissions between builds.
 
 ### Your first minute
 
@@ -189,7 +208,7 @@ Sill's Dock hides your Mac's own while it's on. Turn off the Dock part or quit S
 <summary><b>Windows won't snap, or double-tap ⌘ does nothing</b></summary>
 <br>
 
-Both need Accessibility. Open System Settings, Privacy & Security, Accessibility, and turn Sill on. If you've just rebuilt with `ADHOC=1`, remove Sill from that list and add it again.
+Both need Accessibility. Open **System Settings › Privacy & Security › Accessibility** and turn Sill on. If it's already on and you've just updated or rebuilt Sill, remove it from that list and add it again.
 </details>
 
 <details>
@@ -237,7 +256,7 @@ scripts/selftest.sh
 build/dd/Build/Products/Debug/Sill.app/Contents/MacOS/Sill --pictures <folder>
 ```
 
-`-skipPackagePluginValidation` lets SwiftTerm's build step run without asking. All it does is write the library's version into its code. On a Mac that's short of memory, `JOBS=2 scripts/build.sh` goes easier on it.
+`-skipPackagePluginValidation` lets SwiftTerm's build step run without asking. All it does is write the library's version into its code. On a Mac that's short of memory, `JOBS=2 scripts/build.sh` goes easier on it. `scripts/package.sh` makes the download for a release.
 
 | Where | What |
 |---|---|
@@ -250,7 +269,7 @@ build/dd/Build/Products/Debug/Sill.app/Contents/MacOS/Sill --pictures <folder>
 
 Found a bug, or have an idea? Open an issue or send a pull request, both are very welcome. Please run the unit tests and `scripts/selftest.sh` first.
 
-**Not here yet:** a ready-made download, song lyrics, saved window layouts, and AI tools other than Claude Code. Any of them would make a great first pull request.
+**Not here yet:** updating itself, song lyrics, saved window layouts, and AI tools other than Claude Code. Any of them would make a great first pull request.
 
 ## 🙏 Thanks
 
@@ -260,6 +279,6 @@ Found a bug, or have an idea? Open an issue or send a pull request, both are ver
 
 ## 📄 Licence
 
-[MIT](LICENSE). Use it, change it, share it. SwiftTerm has an MIT licence of its own.
+[MIT](LICENSE). Use it, change it, share it. SwiftTerm has an MIT licence of its own, which comes [inside the app](Resources/Licences.txt).
 
 <sub>Sill is an independent project, not made or endorsed by Apple or Anthropic. The pictures show Sill's real interface with made-up data.</sub>
