@@ -56,6 +56,8 @@ struct IslandPrefs: Codable, Equatable {
     var showTimers = true
     var showSigns = true
     var openOnHover = true
+    /// Otherwise only the display with the notch, or with the menu bar if none has one.
+    var onEveryDisplay = true
     var tabs: [IslandTab] { IslandTab.allCases.filter { !hidden.contains($0) } }
 
     /// 1.0 saved the tabs that were on instead of the ones that were off.
@@ -69,7 +71,19 @@ struct IslandPrefs: Codable, Equatable {
     }
 }
 
+enum UpdateMode: String, Codable, CaseIterable {
+    case automatic, ask, off
+    var title: String {
+        switch self {
+        case .automatic: "Install them by themselves"
+        case .ask: "Tell me first"
+        case .off: "Don’t check"
+        }
+    }
+}
+
 struct GeneralPrefs: Codable, Equatable {
+    var updates = UpdateMode.automatic
     /// Whether AI Usage may run the user's own claude tool to refresh its limits.
     var freshLimits = true
 }
@@ -143,7 +157,9 @@ final class Prefs {
     private init() {
         enabled = Disk.load(Set<ModuleID>.self, from: "settings/enabled.json") ?? [.island, .clipboard, .tiles, .menubar, .trackpad]
         island = IslandPrefs.upgraded(from: "settings/island.json")
-        dock = Disk.load(over: DockPrefs(), from: "settings/dock.json")
+        var newDock = DockPrefs()
+        if !ThisMac.isLaptop { newDock.widgets = newDock.widgets.map { $0 == .battery ? .clock : $0 } }
+        dock = Disk.load(over: newDock, from: "settings/dock.json")
         clipboard = Disk.load(over: ClipboardPrefs(), from: "settings/clipboard.json")
         tiles = Disk.load(over: TilesPrefs(), from: "settings/tiles.json")
         menubar = Disk.load(over: MenuBarPrefs(), from: "settings/menubar.json")

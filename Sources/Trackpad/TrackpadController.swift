@@ -1,3 +1,4 @@
+import IOKit
 import SwiftUI
 
 /// The raw touches macOS gives its own gesture code. A private framework, so everything is looked up at run time.
@@ -8,21 +9,38 @@ private enum Multitouch {
     private typealias Start = @convention(c) (UnsafeRawPointer, Int32) -> Int32
     private typealias Stop = @convention(c) (UnsafeRawPointer) -> Int32
     private static let lib = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_NOW)
+    private typealias Surface = @convention(c) (UnsafeRawPointer, UnsafeMutablePointer<Int32>, UnsafeMutablePointer<Int32>) -> Int32
+    /// Kept as macOS gave it, because the devices in it only last as long as it does.
     nonisolated(unsafe) private static var devices: CFArray?
 
     private static func f<T>(_ name: String, _ type: T.Type) -> T? { lib.flatMap { dlsym($0, name) }.map { unsafeBitCast($0, to: type) } }
+
+    private static func trackpads(in list: CFArray) -> [UnsafeRawPointer] { (0..<CFArrayGetCount(list)).compactMap { CFArrayGetValueAtIndex(list, $0) }.filter(isTrackpad) }
+
+    /// A Magic Mouse feels touches too, but it's longer than it's wide.
+    private static func isTrackpad(_ d: UnsafeRawPointer) -> Bool {
+        var w: Int32 = 0, h: Int32 = 0
+        guard let size = f("MTDeviceGetSensorSurfaceDimensions", Surface.self), size(d, &w, &h) == 0 else { return true }
+        return w >= h
+    }
+
+    static func count() -> Int {
+        guard let list = f("MTDeviceCreateList", CreateList.self)?()?.takeRetainedValue() else { return 0 }
+        return trackpads(in: list).count
+    }
 
     static func start(_ callback: Callback) -> Int {
         stop(callback)
         guard let list = f("MTDeviceCreateList", CreateList.self)?()?.takeRetainedValue(), let register = f("MTRegisterContactFrameCallback", Register.self), let start = f("MTDeviceStart", Start.self) else { return 0 }
         devices = list
-        for i in 0..<CFArrayGetCount(list) { if let d = CFArrayGetValueAtIndex(list, i) { register(d, callback); _ = start(d, 0) } }
-        return CFArrayGetCount(list)
+        let pads = trackpads(in: list)
+        for d in pads { register(d, callback); _ = start(d, 0) }
+        return pads.count
     }
 
     static func stop(_ callback: Callback) {
         guard let list = devices, let unregister = f("MTUnregisterContactFrameCallback", Register.self), let stop = f("MTDeviceStop", Stop.self) else { return }
-        for i in 0..<CFArrayGetCount(list) { if let d = CFArrayGetValueAtIndex(list, i) { unregister(d, callback); _ = stop(d) } }
+        for d in trackpads(in: list) { unregister(d, callback); _ = stop(d) }
         devices = nil
     }
 
@@ -66,7 +84,10 @@ final class TrackpadController: SillModule {
     private var panel: FloatingPanel?
     private var hideWork: DispatchWorkItem?
     private var observer: NSObjectProtocol?
-    private(set) var trackpads = 0
+    private var plugs: IONotificationPortRef?
+
+    /// How many there are right now, whether or not this is running.
+    static func countTrackpads() -> Int { ThisMac.actsAsDesktop ? 0 : Multitouch.count() }
 
     private static let callback: Multitouch.Callback = { _, touches, n, _, _ in
         guard TrackpadController.listening else { return 0 }
@@ -79,7 +100,8 @@ final class TrackpadController: SillModule {
         guard !running, Permissions.shared.accessibility else { return }
         running = true
         Self.live = self
-        trackpads = Multitouch.start(Self.callback)
+        _ = Multitouch.start(Self.callback)
+        watchForNewOnes()
         let keys = CGEventMask(1 << CGEventType.flagsChanged.rawValue | 1 << CGEventType.keyDown.rawValue)
         // Only listens, and only to know that the held key became part of a shortcut.
         keyTap = tap(keys, .listenOnly) { _, type, event, _ in
@@ -93,9 +115,28 @@ final class TrackpadController: SillModule {
         if let mouseTap { CGEvent.tapEnable(tap: mouseTap, enable: false) }
         observer = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             // Touch devices go quiet after sleep until they're started again.
-            MainActor.assumeIsolated { self?.trackpads = Multitouch.start(TrackpadController.callback) }
+            MainActor.assumeIsolated { self?.startAgain() }
         }
     }
+
+    private func startAgain() { if running { _ = Multitouch.start(Self.callback) } }
+
+    /// A Magic Trackpad can be switched on at any time, which matters most on a Mac that has no other.
+    private func watchForNewOnes() {
+        guard plugs == nil, let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        plugs = port
+        IONotificationPortSetDispatchQueue(port, .main)
+        var found: io_iterator_t = 0
+        IOServiceAddMatchingNotification(port, kIOFirstMatchNotification, IOServiceMatching("AppleMultitouchDevice"), { _, new in
+            TrackpadController.empty(new)
+            // It needs a moment before it answers.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MainActor.assumeIsolated { TrackpadController.live?.startAgain() } }
+        }, nil, &found)
+        // It only reports the next one after the ones already here are taken out.
+        Self.empty(found)
+    }
+
+    nonisolated private static func empty(_ i: io_iterator_t) { while case let s = IOIteratorNext(i), s != 0 { IOObjectRelease(s) } }
 
     func stop() {
         guard running else { return }
@@ -202,7 +243,7 @@ final class TrackpadController: SillModule {
         }
         switch kind {
         case .volume: if let v = Volume.level { Volume.level = bump(v) }
-        case .brightness: if let v = Brightness.level { Brightness.level = bump(v) }
+        case .brightness: if let v = Brightness.level { Brightness.level = bump(v) } else if model.message == nil { show(message: "This display can’t be dimmed from here") }
         case .scroll:
             CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32((d * 1400).rounded()), wheel2: 0, wheel3: 0)?.post(tap: .cgSessionEventTap)
         default:

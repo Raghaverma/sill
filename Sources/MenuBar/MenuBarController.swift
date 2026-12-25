@@ -34,7 +34,7 @@ final class MenuBarController: NSObject, SillModule {
 
     func prefsChanged() {
         guard running else { return }
-        let want = Prefs.shared.menubar.items
+        let want = Prefs.shared.menubar.items.filter(ThisMac.offers)
         for (k, v) in items where !want.contains(k) { NSStatusBar.system.removeStatusItem(v); items[k] = nil; shown[k] = nil }
         // Each new item goes to the left of the last, so add them back to front.
         for k in want.reversed() where items[k] == nil {

@@ -129,7 +129,7 @@ struct MemoryCard: View {
                     HStack(spacing: 2) {
                         ForEach(parts, id: \.0) { p in Capsule().fill(p.2).frame(width: max(2, (g.size.width - 6) * CGFloat(p.1) / CGFloat(mac.memoryTotal))) }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading).background(.primary.opacity(0.1), in: .capsule)
+                    .frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.1), in: .capsule)
                 }
                 .frame(height: 8).accessibilityHidden(true)
                 ForEach(parts, id: \.0) { p in

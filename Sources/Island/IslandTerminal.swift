@@ -50,6 +50,14 @@ final class IslandTerminal {
 
     fileprivate func ended(_ v: NSView) { if v === view { hasEnded = true } }
 
+    /// Something is running in it, or somebody used it lately. Restarting Sill would lose that.
+    var isInUse: Bool {
+        guard let shell, !hasEnded, shell.process.running else { return false }
+        var child = [pid_t](repeating: 0, count: 8)
+        return proc_listchildpids(shell.process.shellPid, &child, Int32(MemoryLayout<pid_t>.stride * child.count)) > 0 || Date().timeIntervalSince(lastShown) < 3600
+    }
+    @ObservationIgnored fileprivate(set) var lastShown = Date.distantPast
+
     /// For tests: types as if at the keyboard, and counts the programs that asked for the clipboard.
     func type(_ s: String) { shell?.send(txt: s) }
     var refusedReads: Int { shell?.gate?.refused ?? 0 }
@@ -102,6 +110,7 @@ private final class ShellView: LocalProcessTerminalView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        IslandTerminal.shared.lastShown = Date()
         IslandTerminal.shared.arrived()
     }
 }

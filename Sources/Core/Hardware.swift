@@ -82,7 +82,7 @@ enum Volume {
     }
 }
 
-/// Brightness of the built-in display. Nil when macOS won't say, such as with the lid closed.
+/// Brightness of the built-in display, or else of the first one that lets macOS set it. Most displays from other makers don't, and then it's nil.
 @MainActor
 enum Brightness {
     private static let lib = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
@@ -91,16 +91,19 @@ enum Brightness {
         var ids = [CGDirectDisplayID](repeating: 0, count: 8)
         var n: UInt32 = 0
         CGGetOnlineDisplayList(8, &ids, &n)
-        return ids.prefix(Int(n)).first { CGDisplayIsBuiltin($0) != 0 }
+        let on = ids.prefix(Int(n))
+        return on.first { CGDisplayIsBuiltin($0) != 0 } ?? on.first { read($0) != nil }
+    }
+
+    private static func read(_ display: CGDirectDisplayID) -> Float? {
+        typealias Get = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
+        guard let lib, let f = dlsym(lib, "DisplayServicesGetBrightness") else { return nil }
+        var v = Float(0)
+        return unsafeBitCast(f, to: Get.self)(display, &v) == 0 ? v : nil
     }
 
     static var level: Float? {
-        get {
-            typealias Get = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
-            guard let lib, let f = dlsym(lib, "DisplayServicesGetBrightness"), let display else { return nil }
-            var v = Float(0)
-            return unsafeBitCast(f, to: Get.self)(display, &v) == 0 ? v : nil
-        }
+        get { display.flatMap(read) }
         set {
             typealias Set = @convention(c) (UInt32, Float) -> Int32
             guard let newValue, let lib, let f = dlsym(lib, "DisplayServicesSetBrightness"), let display else { return }

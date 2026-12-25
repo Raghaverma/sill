@@ -14,6 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             other.activate()
             exit(0)
         }
+        Updater.shared.finishLastUpdate()
+        #if DEBUG
+        // For scripts/updatetest.sh: macOS asking for a password holds everything up from here on.
+        if FileManager.default.fileExists(atPath: Disk.url("test-wait").path) { Thread.sleep(forTimeInterval: 60) }
+        #endif
         // If the last run crashed with the Mac's Dock hidden, give it back before anything else.
         if !Prefs.shared.enabled.contains(.dock) { MacDock.restore() }
         if !Prefs.shared.enabled.contains(.tiles) { MacTiling.restore() }
@@ -25,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Permissions.shared.watch()
         wireSigns()
         Modules.shared.apply()
+        Updater.shared.start()
 
         // Quit cleanly when told to from outside too, so the Mac's Dock always comes back.
         for s in [SIGTERM, SIGINT, SIGHUP] {
@@ -43,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ n: Notification) {
         guard !testing else { return }
         Prefs.shared.save()
+        Updater.shared.quitting()
         Modules.shared.stopAll()
         NowPlaying.shared.stop()
         KeepAwake.shared.off()
@@ -50,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { SettingsWindow.shared.show(); return false }
 
-    /// The short messages beside the notch.
+    /// The short messages in the island.
     private func wireSigns() {
         TimerCenter.shared.onRing = { Signs.shared.post(Sign(symbol: "bell.fill", text: $0.label), seconds: 6) }
         SystemMonitor.shared.onPower = { Signs.shared.post(Sign(symbol: $0.pluggedIn ? "bolt.fill" : "battery.75percent", text: "\($0.level)%")) }
@@ -102,6 +109,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(i)
         }
         menu.addItem(.separator())
+        let update: String? = switch Updater.shared.state { case .available(let r): "Get Sill \(r.version)…"; case .ready(let r): "Restart to Update to \(r.version)"; default: nil }
+        if let update {
+            let i = NSMenuItem(title: update, action: #selector(getUpdate), keyEquivalent: "")
+            i.target = self
+            menu.addItem(i)
+            menu.addItem(.separator())
+        }
         if Prefs.shared.enabled.contains(.clipboard) {
             let paused = ClipHistory.shared.pausedUntil != nil
             let i = NSMenuItem(title: paused ? "Resume Clipboard" : "Pause Clipboard for an Hour", action: #selector(pauseClipboard), keyEquivalent: "")
@@ -121,6 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func pauseClipboard() { ClipHistory.shared.pausedUntil == nil ? ClipHistory.shared.pause(for: 3600) : ClipHistory.shared.resume() }
     @objc private func openSettings() { SettingsWindow.shared.show() }
+    @objc private func getUpdate() { if case .ready = Updater.shared.state { Updater.shared.install() } else { SettingsWindow.shared.show() } }
 }
 
 /// Sill's mark: a window with the sun low over its ledge.

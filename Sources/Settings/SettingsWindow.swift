@@ -5,6 +5,7 @@ import SwiftUI
 final class SettingsWindow {
     static let shared = SettingsWindow()
     private var window: NSWindow?
+    var isOpen: Bool { window?.isVisible == true }
 
     func show() {
         if window == nil {
@@ -28,7 +29,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: Binding(get: { page?.rawValue ?? "home" }, set: { page = $0.flatMap(ModuleID.init(rawValue:)) })) {
-                SwiftUI.Label("Your Mac", systemImage: "macbook").tag("home")
+                SwiftUI.Label("Your Mac", systemImage: ThisMac.isLaptop ? "macbook" : "desktopcomputer").tag("home")
                 Section("Modules") {
                     ForEach(ModuleID.allCases) { m in
                         SwiftUI.Label { HStack { Text(m.title); Spacer(); if prefs.enabled.contains(m) { Circle().fill(Color.sill).frame(width: 6, height: 6).accessibilityLabel("On") } } } icon: { Image(systemName: m.symbol) }.tag(m.rawValue)
@@ -113,6 +114,7 @@ private struct HomePage: View {
                 }
                 .background(.primary.opacity(0.04), in: .rect(cornerRadius: 14)).clipShape(.rect(cornerRadius: 14))
                 if !Permissions.shared.accessibility { AccessibilityRow(use: "snapping windows, the trackpad pad and pasting for you").padding(14).background(.primary.opacity(0.04), in: .rect(cornerRadius: 14)) }
+                UpdateBox()
                 HStack { Text("Open Sill when you log in"); Spacer(); Toggle("Open Sill when you log in", isOn: $atLogin).labelsHidden().toggleStyle(.switch) }.padding(14).background(.primary.opacity(0.04), in: .rect(cornerRadius: 14))
                     .onChange(of: atLogin) { _, on in
                         do { on ? try SMAppService.mainApp.register() : try SMAppService.mainApp.unregister() } catch { atLogin = SMAppService.mainApp.status == .enabled }
@@ -123,80 +125,170 @@ private struct HomePage: View {
     }
 }
 
-/// A small Mac with each module where it lives. What's on is lit, and a click switches it.
+/// Which version this is, whether there's a newer one, and what to do about it.
+struct UpdateBox: View {
+    @Bindable private var prefs = Prefs.shared
+    private var updater: Updater { .shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    TimelineView(.everyMinute) { _ in Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                }
+                Spacer()
+                action
+            }
+            if case .downloading(_, let p) = updater.state { ProgressView(value: p).tint(.sill) }
+            if let r = release, !r.notes.isEmpty {
+                VStack(alignment: .leading, spacing: 4) { ForEach(r.notes, id: \.self) { n in HStack(alignment: .firstTextBaseline, spacing: 7) { Text("•"); Text(n).fixedSize(horizontal: false, vertical: true) } } }.font(.callout).foregroundStyle(.secondary)
+            }
+            if updater.isOfficial || updater.state != .idle {
+                Divider()
+                Picker("New versions", selection: $prefs.general.updates) { ForEach(UpdateMode.allCases, id: \.self) { Text($0.title).tag($0) } }
+            }
+        }
+        .padding(14).background(.primary.opacity(0.04), in: .rect(cornerRadius: 14))
+    }
+
+    private var release: Release? {
+        switch updater.state { case .available(let r), .ready(let r), .downloading(let r, _): r; default: nil }
+    }
+
+    private var title: String {
+        switch updater.state {
+        case .available(let r): "Sill \(r.version) is out"
+        case .downloading(let r, _): "Getting Sill \(r.version)"
+        case .ready(let r): "Sill \(r.version) is ready"
+        default: "Sill \(Updater.version)"
+        }
+    }
+
+    private var detail: String {
+        switch updater.state {
+        case .checking: "Looking for a new version…"
+        case .failed(let why): why
+        case .ready: prefs.general.updates == .automatic ? "It goes in by itself when you’re away from your Mac, or now if you like." : "It takes a second, and everything stays where it is."
+        case .available, .downloading: "You have \(Updater.version)."
+        case .idle where !updater.isOfficial: "You built this copy yourself, so it doesn’t update itself."
+        case .idle, .upToDate:
+            if let d = updater.lastChecked { "Up to date. Last checked \(d.formatted(.relative(presentation: .named)))." } else { "Not checked yet." }
+        }
+    }
+
+    @ViewBuilder private var action: some View {
+        switch updater.state {
+        case .checking: ProgressView().controlSize(.small)
+        case .downloading: EmptyView()
+        case .available: Button("Get It") { Task { await updater.downloadNow() } }
+        case .ready: Button("Restart and Update") { updater.install() }.buttonStyle(.borderedProminent)
+        case .failed: HStack { Button("Try Again") { Task { await updater.check(asked: true) } }; Button("Download Page") { NSWorkspace.shared.open(Updater.page) } }
+        default: if updater.isOfficial { Button("Check Now") { Task { await updater.check(asked: true) } } } else { Button("Releases") { NSWorkspace.shared.open(Updater.page) } }
+        }
+    }
+}
+
+/// A small Mac with each module where it lives. What's on is lit, and a click switches it. It's a laptop or a desktop, like the real one.
 struct ScreenMap: View {
     @Binding var hover: ModuleID?
+    var isLaptop = ThisMac.isLaptop
     var toggle: (ModuleID) -> Void
 
     var body: some View {
         GeometryReader { g in
-            let w = g.size.width, screen = CGSize(width: w * 0.82, height: g.size.height * 0.76)
-            VStack(spacing: 0) {
-                ZStack(alignment: .top) {
-                    UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 6, bottomTrailingRadius: 6, topTrailingRadius: 18).fill(Color(white: 0.08))
-                    LinearGradient(colors: [Color(red: 0.16, green: 0.20, blue: 0.33), Color(red: 0.47, green: 0.35, blue: 0.42), Color(red: 0.90, green: 0.60, blue: 0.38)], startPoint: .top, endPoint: .bottom)
-                        .clipShape(.rect(cornerRadius: 11)).padding(7)
-                    VStack(spacing: 0) {
-                        ZStack(alignment: .top) {
-                            part(.menubar) { on in
-                                HStack(spacing: 5) {
-                                    ForEach([14, 20, 16], id: \.self) { Capsule().fill(.white.opacity(0.5)).frame(width: $0, height: 4) }
-                                    Spacer()
-                                    ForEach(0..<4, id: \.self) { i in RoundedRectangle(cornerRadius: 1.5).fill(on ? Color.sill : .white.opacity(0.35)).frame(width: 5, height: [8, 11, 6, 9][i]) }
-                                }
-                                .padding(.horizontal, 12).frame(height: 18).contentShape(.rect)
-                            }
-                            part(.island) { on in
-                                HStack { Circle().fill(on ? Color.sill : .clear).frame(width: 7); Spacer(); Capsule().fill(on ? Color.sill : .clear).frame(width: 14, height: 4) }
-                                    .padding(.horizontal, 9).frame(width: on ? 126 : 74, height: 18).background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: 9, bottomTrailingRadius: 9))
-                            }
-                        }
-                        Spacer(minLength: 10)
-                        HStack(spacing: 7) {
-                            part(.tiles) { on in
-                                HStack(spacing: on ? 5 : 12) {
-                                    ForEach(0..<2, id: \.self) { i in
-                                        RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.85)).overlay(alignment: .topLeading) { HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in Circle().fill(on ? Color.sill : .gray.opacity(0.6)).frame(width: 4) } }.padding(6) }
-                                            .offset(y: on ? 0 : i == 0 ? 8 : -5)
-                                    }
-                                }
-                            }
-                            part(.clipboard) { on in
-                                VStack(spacing: 4) { ForEach(0..<4, id: \.self) { i in RoundedRectangle(cornerRadius: 3).fill(on && i == 0 ? Color.sill : .white.opacity(0.45)).frame(height: 10) } }
-                                    .padding(8).frame(width: 78).background(.black.opacity(0.35), in: .rect(cornerRadius: 9)).opacity(on ? 1 : 0.5)
-                            }
-                        }
-                        .padding(.horizontal, 26)
-                        Spacer(minLength: 10)
-                        part(.dock) { on in
-                            HStack(spacing: 5) {
-                                ForEach(0..<6, id: \.self) { _ in RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.75)).frame(width: 15, height: 15) }
-                                if on { ForEach(0..<2, id: \.self) { i in RoundedRectangle(cornerRadius: 4).fill(Color.sill).frame(width: i == 0 ? 34 : 15, height: 15) } }
-                            }
-                            .padding(5).background(.white.opacity(0.25), in: .rect(cornerRadius: 8))
-                        }
-                        .padding(.bottom, 6)
-                    }
-                    .padding(7)
-                }
-                .frame(width: screen.width, height: screen.height)
+            if isLaptop {
                 VStack(spacing: 0) {
-                    part(.trackpad) { on in
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.66))
-                            HStack { Capsule().fill(on ? Color.sill : .clear).frame(width: 4); Spacer(); Capsule().fill(on ? Color.sill : .clear).frame(width: 4) }.padding(5)
-                        }
-                        .frame(width: w * 0.26, height: g.size.height * 0.15)
-                    }
-                    .padding(.top, 8)
+                    display(corners: 18, foot: 6).frame(width: g.size.width * 0.82, height: g.size.height * 0.76)
+                    VStack(spacing: 0) { trackpad(width: g.size.width * 0.26, height: g.size.height * 0.15).padding(.top, 8); Spacer(minLength: 0) }
+                        .frame(width: g.size.width, height: g.size.height * 0.24)
+                        .background(metal, in: UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 16, bottomTrailingRadius: 16, topTrailingRadius: 4))
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                VStack(spacing: 0) {
+                    display(corners: 14, foot: 14).frame(width: g.size.width * 0.80, height: g.size.height * 0.74)
+                    Rectangle().fill(LinearGradient(colors: [Color(white: 0.52), Color(white: 0.72)], startPoint: .top, endPoint: .bottom)).frame(width: g.size.width * 0.13, height: g.size.height * 0.08)
+                    Capsule().fill(metal).frame(width: g.size.width * 0.28, height: 7)
                     Spacer(minLength: 0)
                 }
-                .frame(width: w, height: g.size.height * 0.24)
-                .background(LinearGradient(colors: [Color(white: 0.80), Color(white: 0.70)], startPoint: .top, endPoint: .bottom), in: UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 16, bottomTrailingRadius: 16, topTrailingRadius: 4))
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .bottom) {
+                    // The Mac mini on one side of the desk and a Magic Trackpad on the other.
+                    HStack(alignment: .bottom) {
+                        RoundedRectangle(cornerRadius: 9).fill(metal).frame(width: g.size.width * 0.15, height: g.size.height * 0.085)
+                            .overlay(alignment: .bottomTrailing) { Circle().fill(.white).frame(width: 3).padding(7) }
+                        Spacer()
+                        trackpad(width: g.size.width * 0.19, height: g.size.height * 0.15)
+                    }
+                    .padding(.horizontal, g.size.width * 0.10)
+                }
             }
-            .frame(maxWidth: .infinity)
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: Prefs.shared.enabled)
+    }
+
+    private var metal: LinearGradient { LinearGradient(colors: [Color(white: 0.80), Color(white: 0.70)], startPoint: .top, endPoint: .bottom) }
+
+    private func trackpad(width: CGFloat, height: CGFloat) -> some View {
+        part(.trackpad) { on in
+            ZStack {
+                RoundedRectangle(cornerRadius: 6).fill(Color(white: isLaptop ? 0.66 : 0.86))
+                HStack { Capsule().fill(on ? Color.sill : .clear).frame(width: 4); Spacer(); Capsule().fill(on ? Color.sill : .clear).frame(width: 4) }.padding(5)
+            }
+            .frame(width: width, height: height)
+        }
+    }
+
+    private func display(corners: CGFloat, foot: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            UnevenRoundedRectangle(topLeadingRadius: corners, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: corners).fill(Color(white: 0.08))
+            LinearGradient(colors: [Color(red: 0.16, green: 0.20, blue: 0.33), Color(red: 0.47, green: 0.35, blue: 0.42), Color(red: 0.90, green: 0.60, blue: 0.38)], startPoint: .top, endPoint: .bottom)
+                .clipShape(.rect(cornerRadius: isLaptop ? 11 : 8)).padding(7)
+            VStack(spacing: 0) {
+                ZStack(alignment: .top) {
+                    part(.menubar) { on in
+                        HStack(spacing: 5) {
+                            ForEach([14, 20, 16], id: \.self) { Capsule().fill(.white.opacity(0.5)).frame(width: $0, height: 4) }
+                            Spacer()
+                            ForEach(0..<4, id: \.self) { i in RoundedRectangle(cornerRadius: 1.5).fill(on ? Color.sill : .white.opacity(0.35)).frame(width: 5, height: [8, 11, 6, 9][i]) }
+                        }
+                        .padding(.horizontal, 12).frame(height: 18).contentShape(.rect)
+                    }
+                    part(.island) { on in
+                        let inside = HStack { Circle().fill(on ? Color.sill : .clear).frame(width: 7); Spacer(); Capsule().fill(on ? Color.sill : .clear).frame(width: 14, height: 4) }.padding(.horizontal, 7)
+                        if isLaptop { inside.padding(.horizontal, 2).frame(width: on ? 126 : 74, height: 18).background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: 9, bottomTrailingRadius: 9)) }
+                        else { inside.frame(width: on ? 92 : 34, height: on ? 13 : 3).background(.white.opacity(on ? 0.32 : 0.5), in: .capsule).padding(.top, on ? 2.5 : 2).padding(.bottom, 4) }
+                    }
+                }
+                Spacer(minLength: 10)
+                HStack(spacing: 7) {
+                    part(.tiles) { on in
+                        HStack(spacing: on ? 5 : 12) {
+                            ForEach(0..<2, id: \.self) { i in
+                                RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.85)).overlay(alignment: .topLeading) { HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in Circle().fill(on ? Color.sill : .gray.opacity(0.6)).frame(width: 4) } }.padding(6) }
+                                    .offset(y: on ? 0 : i == 0 ? 8 : -5)
+                            }
+                        }
+                    }
+                    part(.clipboard) { on in
+                        VStack(spacing: 4) { ForEach(0..<4, id: \.self) { i in RoundedRectangle(cornerRadius: 3).fill(on && i == 0 ? Color.sill : .white.opacity(0.45)).frame(height: 10) } }
+                            .padding(8).frame(width: 78).background(.black.opacity(0.35), in: .rect(cornerRadius: 9)).opacity(on ? 1 : 0.5)
+                    }
+                }
+                .padding(.horizontal, 26)
+                Spacer(minLength: 10)
+                part(.dock) { on in
+                    HStack(spacing: 5) {
+                        ForEach(0..<6, id: \.self) { _ in RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.75)).frame(width: 15, height: 15) }
+                        if on { ForEach(0..<2, id: \.self) { i in RoundedRectangle(cornerRadius: 4).fill(Color.sill).frame(width: i == 0 ? 34 : 15, height: 15) } }
+                    }
+                    .padding(5).background(.white.opacity(0.25), in: .rect(cornerRadius: 8))
+                }
+                .padding(.bottom, 6)
+            }
+            .padding(7)
+        }
     }
 
     private func part<V: View>(_ id: ModuleID, @ViewBuilder _ view: (Bool) -> V) -> some View {
@@ -214,12 +306,15 @@ private struct IslandPage: View {
     var body: some View {
         Form {
             ModuleHeader(id: .island)
-            Section("Beside the notch") {
+            Section("While it’s closed") {
                 Toggle("Show what’s playing", isOn: $prefs.island.showMusic)
                 Toggle("Show timers", isOn: $prefs.island.showTimers)
                 Toggle(isOn: $prefs.island.showSigns) { Text("Show short messages"); Text("Volume, charging, headphones and finished timers.") }
                 Toggle("Open when the pointer rests on it", isOn: $prefs.island.openOnHover)
             }
+            Section {
+                Toggle(isOn: $prefs.island.onEveryDisplay) { Text("Show it on every display"); Text("Otherwise it’s only on the one with the notch, or with the menu bar if none has one.") }
+            } footer: { Text("On a display with a notch the island is black, like the notch. On any other it’s a thin glass handle at the top. Push the pointer against the edge there to open it.") }
             Section {
                 ForEach(IslandTab.allCases) { t in
                     Toggle(isOn: Binding(get: { !prefs.island.hidden.contains(t) }, set: { on in
@@ -258,7 +353,7 @@ private struct DockPage: View {
     }
 
     @ViewBuilder private var list: some View {
-        ForEach(prefs.dock.widgets) { w in
+        ForEach(prefs.dock.widgets.filter(ThisMac.offers)) { w in
             HStack {
                 SwiftUI.Label(w.title, systemImage: w.symbol); Spacer()
                 IconButton(title: "Move left", symbol: "chevron.up") { move(w, -1) }.disabled(prefs.dock.widgets.first == w)
@@ -266,7 +361,7 @@ private struct DockPage: View {
                 IconButton(title: "Remove", symbol: "minus") { prefs.dock.widgets.removeAll { $0 == w } }
             }
         }
-        let rest = DockWidget.allCases.filter { !prefs.dock.widgets.contains($0) }
+        let rest = DockWidget.allCases.filter { !prefs.dock.widgets.contains($0) && ThisMac.offers($0) }
         if !rest.isEmpty { Menu("Add a Widget") { ForEach(rest) { w in Button(w.title, systemImage: w.symbol) { prefs.dock.widgets.append(w) } } }.fixedSize() }
     }
 
@@ -408,7 +503,7 @@ private struct MenuBarPage: View {
             ModuleHeader(id: .menubar)
             ForEach(groups, id: \.0) { name, items in
                 Section(name) {
-                    ForEach(items) { i in
+                    ForEach(items.filter(ThisMac.offers)) { i in
                         HStack {
                             Toggle(isOn: Binding(get: { prefs.menubar.items.contains(i) }, set: { on in
                                 if on { prefs.menubar.items.append(i) } else { prefs.menubar.items.removeAll { $0 == i } }
@@ -438,6 +533,9 @@ private struct TrackpadPage: View {
     var body: some View {
         Form {
             ModuleHeader(id: .trackpad)
+            if TrackpadController.countTrackpads() == 0 {
+                Section { SwiftUI.Label { Text("No trackpad here yet"); Text("Connect a Magic Trackpad and this starts working by itself.").font(.callout).foregroundStyle(.secondary) } icon: { Image(systemName: "rectangle.dashed") } }
+            }
             Section {
                 Picker("Hold this key", selection: $prefs.trackpad.key) { ForEach(HoldKey.allCases) { Text($0.title).tag($0) } }
                 Toggle("Tick in the trackpad", isOn: $prefs.trackpad.haptics)

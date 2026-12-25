@@ -32,5 +32,8 @@ final class Modules {
         for id in on where id.accessibilityUse != nil && id != .dock { module(id).stop(); module(id).start() }
     }
 
+    /// Something of Sill's is open in front of the user.
+    var isInUse: Bool { island.isOpen || CardPanel.shared.owner != nil || clipboard.isOpen || SettingsWindow.shared.isOpen || KeepAwake.shared.isOn || TimerCenter.shared.timers.contains { !$0.isPaused && $0.remaining(at: Date()) < 60 } }
+
     func stopAll() { for id in on { module(id).stop() }; on = [] }
 }

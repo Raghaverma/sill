@@ -85,6 +85,7 @@ final class ClipboardController: SillModule {
                     NSEvent.addLocalMonitorForEvents(matching: mask) { see($0); return $0 } as Any]
     }
 
+    var isOpen: Bool { panel != nil }
     func toggle() { panel == nil ? open() : close() }
 
     func open() {

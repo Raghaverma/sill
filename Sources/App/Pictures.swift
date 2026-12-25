@@ -47,6 +47,21 @@ enum Pictures {
             take(name, 760, height, folder) { ZStack { Dusk(); island(tab) } }
         }
 
+        // The same evening on a Mac mini: nothing to hide, so the island is glass. Closed above, open below.
+        ThisMac.actsAsDesktop = true
+        take("desktop", 1240, 408, folder) {
+            let shut = IslandModel(), open = IslandModel()
+            let _ = [shut, open].forEach { $0.place = IslandPlace(hasNotch: false, notch: CGSize(width: 0, height: 32)) }
+            let _ = (open.isOpen = true, open.tab = .home)
+            VStack(spacing: 18) {
+                ForEach([shut, open], id: \.isOpen) { m in
+                    ZStack(alignment: .top) { Dusk(sun: nil).frame(height: 700).frame(height: m.isOpen ? 326 : 64, alignment: .top); MenuStrip(battery: false); IslandView(model: m) }
+                        .frame(height: m.isOpen ? 326 : 64).clipShape(.rect(cornerRadius: 22))
+                }
+            }
+        }
+        ThisMac.actsAsDesktop = false
+
         let hovered = dock(1240)
         take("dock", 1240, 400, folder, then: {
             // As if the pointer were on Notes.
@@ -159,12 +174,13 @@ private struct Dusk: View {
 
 /// A menu bar with Sill's readings on the right.
 private struct MenuStrip: View {
+    var battery = true
     var body: some View {
         HStack(spacing: 18) {
             Image(nsImage: SillMark.menuBar)
             ForEach(["Notes", "File", "Edit", "View"], id: \.self) { Text($0).font(.system(size: 13, weight: $0 == "Notes" ? .bold : .medium)) }
             Spacer()
-            ForEach([MenuBarItem.cpu, .memory, .temperature, .network, .battery]) { Reading(face: MenuBarFace($0, style: .compact), scale: 1) }
+            ForEach([MenuBarItem.cpu, .memory, .temperature, .network, .battery].filter { battery || $0 != .battery }) { Reading(face: MenuBarFace($0, style: .compact), scale: 1) }
             Text(Date(), format: .dateTime.hour().minute()).font(.system(size: 13, weight: .medium)).monospacedDigit()
         }
         .foregroundStyle(.white).padding(.horizontal, 18).frame(height: 32).background(.black.opacity(0.18))

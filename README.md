@@ -6,7 +6,7 @@
 
 **Say hello to Sill, the app that puts the empty edges of your Mac to work!**
 
-Your notch does nothing. Your Dock opens apps and stops there. Your trackpad moves a pointer. With Sill, you point at the notch for music, files, your Claude limits and a real terminal. You double-tap ⌘ for everything you've copied, and drag a window to an edge to snap it into place. It's one free app in six parts, and every part has its own switch.
+Your Dock opens apps and stops there. Your trackpad moves a pointer. The top of your screen does nothing at all, notch or no notch. With Sill, you point up there for music, files, your Claude limits and a real terminal. You double-tap ⌘ for everything you've copied, and drag a window to an edge to snap it into place. It's one free app in six parts, and every part has its own switch.
 
 [![Licence: MIT](https://img.shields.io/github/license/Raghaverma/sill?label=licence&color=f29933)](LICENSE)
 [![macOS 26 or later](https://img.shields.io/badge/macOS-26%20or%20later-2b2733?logo=apple&logoColor=white)](#-install)
@@ -26,7 +26,7 @@ Your notch does nothing. Your Dock opens apps and stops there. Your trackpad mov
 
 ### 🏝️ Island
 
-*Rest the pointer on the notch and it opens.*
+*Rest the pointer on the notch, or at the top of a screen without one, and it opens.*
 
 <table>
 <tr>
@@ -38,10 +38,12 @@ Your notch does nothing. Your Dock opens apps and stops there. Your trackpad mov
 - 🎵 **What's playing**, from Music, Spotify or a browser tab, with a scrubber and controls
 - 💻 **A real terminal.** It's your own shell, and it's still running when you come back
 - 🤖 **Claude limits.** How much is gone, when it starts over, and your tokens by day and model
-- 📥 **A shelf.** Drop files on the notch now, drag them out later
-- ⏳ **Timers** that count down beside the notch, plus your next events, a note, recent copies and live stats
+- 📥 **A shelf.** Drop files on the island now, drag them out later
+- ⏳ **Timers** that count down up there, plus your next events, a note, recent copies and live stats
 
-No notch? You get a small pill at the top of the screen instead.
+**On a Mac mini, iMac, Mac Studio or an extra display,** there's no notch to hide behind, so the island is made of glass. It's a thin handle until something's happening. Then it's a capsule in the menu bar with your song or timer, and it opens into a card just below. If you have several displays, each gets the island that suits it.
+
+<img src="docs/pictures/desktop.webp" alt="The island on a screen without a notch: a glass capsule in the menu bar with the song's name and a timer, and a glass card with the music player">
 
 ### 🧊 Dock
 
@@ -97,9 +99,10 @@ No notch? You get a small pill at the top of the screen instead.
 - Slide the edges for brightness and volume, tap along the top for music, draw a circle for Mission Control
 - Teach it shapes of your own, and give any app its own layout
 - Let go and it's a trackpad again. Two fingers always belong to macOS
+- On a desktop Mac it works with a Magic Trackpad, from the moment you connect one
 
 > [!TIP]
-> **It all works as one.** Start a timer in the Dock and it finishes beside the notch. There's one note, one shelf, one to-do list and one set of pins, wherever you look for them.
+> **It all works as one.** Start a timer in the Dock and it finishes in the island. There's one note, one shelf, one to-do list and one set of pins, wherever you look for them.
 
 ## 🚀 Install
 
@@ -107,7 +110,7 @@ No notch? You get a small pill at the top of the screen instead.
 
 1. Download **[Sill.dmg](https://github.com/Raghaverma/sill/releases/latest/download/Sill.dmg)**.
 2. Open it and drag **Sill** into **Applications**.
-3. Get it past macOS, using either way below. You do this once for each version.
+3. Get it past macOS, using either way below. You only do this once, because after that Sill updates itself.
 
 > [!IMPORTANT]
 > Sill isn't notarized by Apple, because that takes a paid developer account. So the first time, macOS says it can't check Sill for malware and won't open it. That's expected. If you'd rather not take our word for it, all the code is here to read, and you can [build it yourself](#build-it-yourself).
@@ -122,7 +125,14 @@ xattr -dr com.apple.quarantine /Applications/Sill.app
 
 ### Updating
 
-Sill doesn't update itself yet. Quit it, download the new version and drag it over the old one. Your settings stay. Without an Apple certificate, macOS takes each version for a new app, so it asks for Accessibility again. It may also ask for your password so Sill can reach the key to your clipboard history. Choose **Always Allow**.
+Sill does it by itself. It looks for a new version every six hours, checks that it's genuine, and swaps it in while you're away from your Mac. Your settings and permissions stay. If the new version won't start, the old one comes back.
+
+Would you rather be asked first, or not have it look at all? Choose under **New versions** in Settings.
+
+> [!IMPORTANT]
+> **Coming from 1.2 or earlier?** Those can't update themselves, so do it by hand this once: quit Sill, download the new version and drag it over the old one. macOS takes it for a new app one last time. Remove Sill from the Accessibility list and add it again, and if you're asked for your password, choose **Always Allow**.
+
+**How it knows what's genuine.** Every update is signed twice, once on its description and once on the app, with keys that only Sill's maker has. Sill checks both before it replaces anything. A copy you built yourself never replaces itself.
 
 ### Build it yourself
 
@@ -143,7 +153,7 @@ open ~/Applications/Sill.app
 
 1. **Pick your parts.** Sill opens its settings, where you can switch any part on or off. All but the Dock start on, because the Dock takes the place of your Mac's own.
 2. **Allow Accessibility.** macOS needs it before any app can move windows, notice a double tap, paste for you or listen to the trackpad.
-3. **Point at the notch.** That's it, you're in.
+3. **Point at the notch,** or push the pointer against the top of the screen. That's it, you're in.
 
 <div align="center">
 <img src="docs/pictures/map.webp" width="620" alt="Sill's settings show a small Mac where each part lights up when it's on">
@@ -170,11 +180,15 @@ You can change every window shortcut, the double-tap key and the trackpad key in
 
 ## 🔒 Privacy
 
-**No account. No analytics. No network code of its own.** What Sill knows about you stays on your Mac.
+**No account. No analytics.** What Sill knows about you stays on your Mac. It goes online for two things, and you can switch off both:
+
+- **New versions.** Every six hours it fetches a small file from this project's releases. Nothing about you is in the request, though GitHub sees your IP address, as it does with any download. You'll find the switch at the bottom of the first page in Settings.
+- **Claude limits.** If they're over ten minutes old when you look, Sill runs your own `claude` tool to refresh them. That uses no tokens. The switch is in Settings, under Island.
+
+And what stays here:
 
 - **Your clipboard** is encrypted with a key in your keychain. Sill skips password managers and anything an app marks as private.
 - **AI Usage** reads limits, times and token counts from what Claude Code keeps on your Mac. It never keeps a prompt or an answer, and never sees your sign-in.
-- **The one exception:** if those limits are over ten minutes old when you look, Sill runs your own `claude` tool to refresh them. That goes online and uses no tokens. You can switch it off in Settings, under Island.
 - **The terminal** says no when a server you're connected to asks it for your clipboard.
 
 Sill asks for a permission only when something needs it:
@@ -205,10 +219,17 @@ Sill's Dock hides your Mac's own while it's on. Turn off the Dock part or quit S
 </details>
 
 <details>
+<summary><b>I have a Mac mini. What's different?</b></summary>
+<br>
+
+The island is glass instead of black. There's no battery reading, because there's no battery. The trackpad part waits until you connect a Magic Trackpad, then works straight away. Sill can change the brightness of displays that let macOS do it, like Apple's own, but most others don't. The rest is the same.
+</details>
+
+<details>
 <summary><b>Windows won't snap, or double-tap ⌘ does nothing</b></summary>
 <br>
 
-Both need Accessibility. Open **System Settings › Privacy & Security › Accessibility** and turn Sill on. If it's already on and you've just updated or rebuilt Sill, remove it from that list and add it again.
+Both need Accessibility. Open **System Settings › Privacy & Security › Accessibility** and turn Sill on. If it's already on and you've just come from 1.2, or built Sill again yourself, remove it from that list and add it again.
 </details>
 
 <details>
@@ -252,11 +273,16 @@ xcodebuild -project Sill.xcodeproj -scheme Sill -derivedDataPath build/dd \
 # A live check of the real thing, with a pretend music player, repository, server and shell
 scripts/selftest.sh
 
+# Real updates from a server on your Mac: one that works, two that won't start, and three fakes
+scripts/updatetest.sh
+
 # Redraw the pictures on this page
 build/dd/Build/Products/Debug/Sill.app/Contents/MacOS/Sill --pictures <folder>
 ```
 
-`-skipPackagePluginValidation` lets SwiftTerm's build step run without asking. All it does is write the library's version into its code. On a Mac that's short of memory, `JOBS=2 scripts/build.sh` goes easier on it. `scripts/package.sh` makes the download for a release.
+`-skipPackagePluginValidation` lets SwiftTerm's build step run without asking. All it does is write the library's version into its code. On a Mac that's short of memory, `JOBS=2 scripts/build.sh` goes easier on it. Setting `SILL_DESKTOP=1` makes a debug build on a MacBook behave as it would on a Mac mini.
+
+`scripts/release.sh` publishes a new version, and needs the two private keys in Sill's maker's keychain. Making a version of your own? `scripts/keys.sh make` gives you a pair, and their public halves go in `Sources/Core/Updater.swift` with the address of your releases.
 
 | Where | What |
 |---|---|
@@ -267,13 +293,13 @@ build/dd/Build/Products/Debug/Sill.app/Contents/MacOS/Sill --pictures <folder>
 
 ## 🤝 Contributing
 
-Found a bug, or have an idea? Open an issue or send a pull request, both are very welcome. Please run the unit tests and `scripts/selftest.sh` first.
+Found a bug, or have an idea? Open an issue or send a pull request, both are very welcome. Please run the unit tests, `scripts/selftest.sh` and `scripts/updatetest.sh` first.
 
-**Not here yet:** updating itself, song lyrics, saved window layouts, and AI tools other than Claude Code. Any of them would make a great first pull request.
+**Not here yet:** song lyrics, saved window layouts, and AI tools other than Claude Code. Any of them would make a great first pull request.
 
 ## 🙏 Thanks
 
-- [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) by Miguel de Icaza, the terminal in the notch
+- [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) by Miguel de Icaza, the terminal in the island
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) by Yonas Kolb, which keeps the Xcode project out of the repo
 - You, for reading this far down 🌅
 

@@ -37,7 +37,7 @@ struct Ring: View {
     var color: Color = .sill
     var body: some View {
         ZStack {
-            Circle().stroke(.primary.opacity(0.14), lineWidth: width)
+            Circle().stroke(Color.primary.opacity(0.16), lineWidth: width)
             Circle().trim(from: 0, to: max(0.001, min(value, 1))).stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round)).rotationEffect(.degrees(-90))
         }
         .padding(width / 2)
@@ -50,7 +50,12 @@ struct PlayingBars: NSViewRepresentable {
     var color: NSColor
 
     func makeNSView(context: Context) -> Bars { Bars() }
-    func updateNSView(_ view: Bars, context: Context) { view.set(playing: playing, color: color) }
+    func updateNSView(_ view: Bars, context: Context) {
+        // A layer can't follow light and dark by itself.
+        var ink = color.cgColor
+        NSAppearance(named: context.environment.colorScheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance { ink = color.cgColor }
+        view.set(playing: playing, color: ink)
+    }
 
     final class Bars: NSView {
         private let bars = (0..<4).map { _ in CALayer() }
@@ -69,8 +74,8 @@ struct PlayingBars: NSViewRepresentable {
                 b.position = CGPoint(x: gap * (CGFloat(i) + 0.5), y: bounds.midY)
             }
         }
-        func set(playing: Bool, color: NSColor) {
-            bars.forEach { $0.backgroundColor = color.cgColor }
+        func set(playing: Bool, color: CGColor) {
+            bars.forEach { $0.backgroundColor = color }
             guard playing != moving || bars[0].animationKeys() == nil else { return }
             moving = playing
             for (i, b) in bars.enumerated() {
@@ -134,7 +139,7 @@ struct Scrubber: View {
                 VStack(spacing: 4) {
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(.primary.opacity(0.18))
+                            Capsule().fill(Color.primary.opacity(0.2))
                             Capsule().fill(tint).frame(width: max(5, g.size.width * at / t.duration))
                         }
                         .frame(height: 5).frame(maxHeight: .infinity).contentShape(.rect)
@@ -162,7 +167,7 @@ struct IconButton: View {
     var body: some View {
         Button(title, systemImage: symbol, action: action)
             .labelStyle(.iconOnly).buttonStyle(.plain).font(.system(size: 11, weight: .semibold))
-            .frame(width: 24, height: 24).background(.primary.opacity(over ? 0.18 : 0.08), in: .circle).contentShape(.circle)
+            .frame(width: 24, height: 24).background(Color.primary.opacity(over ? 0.2 : 0.1), in: .circle).contentShape(.circle)
             .onHover { over = $0 }.help(title)
     }
 }
@@ -174,7 +179,7 @@ struct Presets: View {
             ForEach(minutes, id: \.self) { m in
                 Button("\(Int(m)) min") { TimerCenter.shared.start(minutes: m, label: "\(Int(m)) minutes") }
                     .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(.primary.opacity(0.1), in: .capsule).contentShape(.capsule)
+                    .background(Color.primary.opacity(0.11), in: .capsule).contentShape(.capsule)
             }
         }
     }

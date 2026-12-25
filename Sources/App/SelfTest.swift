@@ -8,6 +8,8 @@ enum SelfTest {
     private static var failures = 0
     private static func check(_ name: String, _ ok: Bool, _ detail: String = "") { print(ok ? "ok  " : "FAIL", name, detail); if !ok { failures += 1 } }
     private static func wait(_ s: Double, until done: () -> Bool = { false }) { let end = Date() + s; while Date() < end, !done() { RunLoop.main.run(until: Date() + 0.05) } }
+    /// The same, but passing on the mouse and the keyboard as well, as a running app does.
+    private static func live(_ s: Double) { let end = Date() + s; while Date() < end { if let e = NSApp.nextEvent(matching: .any, until: min(end, Date() + 0.05), inMode: .default, dequeue: true) { NSApp.sendEvent(e) } } }
     private static func cpuSeconds() -> Double { var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
 
     /// Opens each reading's card on real figures, and checks that closing it stops the measuring.
@@ -36,7 +38,7 @@ enum SelfTest {
     }
 
     /// The island's shell and keyboard. While a window here has the keyboard, only a note or `cat` is behind it, in case the user is typing.
-    private static func terminal(_ island: IslandController, folder: String?) {
+    private static func terminal(_ island: IslandUnit, folder: String?) {
         let t = IslandTerminal.shared, out = (folder ?? NSTemporaryDirectory()) + "/../shell.txt"
         island.open(.terminal); wait(8) { t.text.contains { !$0.isWhitespace } }; wait(1.5)
         t.type("[[ -o login ]] && print -r -- \"sill-$((40 + 2)) $TERM_PROGRAM $PWD\" > '\(out)'\n")
@@ -52,7 +54,17 @@ enum SelfTest {
         let quiet = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) > 4 }
         wait(15, until: quiet)
         guard quiet() else { print("info keyboard checks skipped, the user is typing"); island.close(); return }
-        guard let panel = NSApp.windows.first(where: { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.mainMenuWindow)) + 3 }) else { check("the island has a window", false); return }
+        // As with a second display: opening one island closes the other, and the terminal goes along.
+        Modules.shared.island.addTwin(); let twin = Modules.shared.island.all.last!
+        island.open(.terminal); wait(0.7)
+        let first = t.view?.window === island.panel
+        twin.open(.terminal); wait(0.9)
+        check("the terminal moves to the island that's open", first && t.view?.window === twin.panel && !island.model.isOpen && t.view?.superview?.window != nil && t.text.contains("sill-"))
+        island.open(.terminal); wait(0.9)
+        check("and back again", t.view?.window === island.panel && !twin.model.isOpen)
+        Modules.shared.island.removeTwin(); wait(0.3)
+
+        let panel = island.panel
         t.start(["/bin/cat"]); wait(0.4)
         check("opening doesn't take the keyboard", !panel.isKeyWindow)
         if let v = t.view, let e = NSEvent.mouseEvent(with: .leftMouseDown, location: v.convert(NSPoint(x: v.bounds.midX, y: v.bounds.midY), to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -104,46 +116,107 @@ enum SelfTest {
         exit(ai.asOf != before ? 0 : 1)
     }
 
-    static func run() -> Never {
-        setvbuf(stdout, nil, _IOLBF, 0)
-        Disk.folder = FileManager.default.temporaryDirectory.appendingPathComponent("sill-selftest-\(getpid())")
-        let env = ProcessInfo.processInfo.environment
-        let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
-        app.finishLaunching()
-        app.mainMenu = AppDelegate.keyMenu()
+    /// The island on the main display, in whichever design it has.
+    private static func design(_ m: Modules) {
+        let unit = m.island.main!, island = unit.panel, isGlass = !unit.model.place.hasNotch
+        let home = NSScreen.screens.first { $0.frame.minX <= island.frame.midX && $0.frame.maxX >= island.frame.midX && $0.frame.maxY == island.frame.maxY } ?? NSScreen.screens[0]
+        let menuBar = max(home.frame.maxY - home.visibleFrame.maxY, 24), name = isGlass ? "glass island: " : "notch island: "
+        /// What a click there would land on, the way macOS decides it: see-through parts of a window don't count.
+        func lands(_ x: CGFloat, _ y: CGFloat) -> Bool { NSWindow.windowNumber(at: NSPoint(x: home.frame.midX + x, y: home.frame.maxY - y), belowWindowWithWindowNumber: 0) == island.windowNumber }
+        check(name + "at the top centre of every display", m.island.all.count == NSScreen.screens.count && abs(island.frame.midX - home.frame.midX) <= 1 && island.frame.maxY == home.frame.maxY, "\(island.frame), \(NSScreen.screens.count) displays")
+        if isGlass {
+            unit.model.place.isNarrow = true; wait(0.6)
+            check(name + "on a small screen the capsule leaves out the words", unit.model.line?.text == nil && unit.model.size.width < 80 && !lands(50, menuBar / 2), "\(unit.model.size)")
+            unit.model.place.isNarrow = false; wait(0.6)
+            let line = unit.model.line
+            check(name + "on others it names the song and fits the menu bar", line?.text == "Probe Song" && line?.detail == "Probe Artist" && unit.model.size.height < menuBar && lands(-80, menuBar / 2), "\(unit.model.size) in \(menuBar)")
+        }
+        let shut = island.frame.width
+        unit.open(.stats); wait(0.8)
+        check(name + "opens", island.frame.width > 600 && m.island.isOpen, "\(island.frame.size)")
+        if isGlass { check(name + "the open card hangs below the menu bar", unit.model.top >= menuBar + 4, "\(unit.model.top) under \(menuBar)") }
+        check(name + "a click on it lands on it", lands(-200, unit.model.top + 100))
+        check(name + "menus beside it still get their clicks", !lands(-350, menuBar / 2) && !lands(350, menuBar / 2) && (!isGlass || !lands(-250, menuBar / 2)))
+        unit.close(); wait(0.9)
+        check(name + "closes and gives the menu bar back", abs(island.frame.width - shut) < 160 && !m.island.isOpen, "\(island.frame.size)")
+        guard isGlass else { return }
+
+        // With nothing to say it's a handle, and clicks around it are the menu bar's.
+        Prefs.shared.island.showMusic = false; wait(0.9)
+        check(name + "with nothing to say it's only a handle", unit.model.size == IslandPlace.handle && lands(0, 4) && !lands(60, 4), "\(island.frame.size)")
+        let board = NSPasteboard(name: .init("sill-selftest-\(getpid())"))
+        board.clearContents(); board.setString("words", forType: .string); m.island.dragged(ended: false, board)
+        let words = unit.model.live
+        board.clearContents(); board.writeObjects([URL(fileURLWithPath: "/etc/hosts") as NSURL]); m.island.dragged(ended: false, board); wait(0.8)
+        check(name + "a dragged file brings out somewhere to drop it, and dragged words don't", words == .none && unit.model.live == .file && unit.model.size.width > 100 && lands(0, menuBar / 2), "\(unit.model.size)")
+        m.island.dragged(ended: true, board); board.releaseGlobally(); wait(0.8)
+        check(name + "and it goes when the file does", unit.model.live == .none)
+
+        // The pointer is the user's, so it's only borrowed when they've been away for a moment.
+        let any = CGEventType(rawValue: ~0)!
+        guard CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: any) > 10, let was = CGEvent(source: nil)?.location else { print("info pointer checks skipped, the user is here"); Prefs.shared.island.showMusic = true; return }
+        let top = NSScreen.screens[0].frame.maxY - home.frame.maxY
+        CGWarpMouseCursorPosition(CGPoint(x: home.frame.midX + 300, y: top + 200)); live(0.2)
+        CGWarpMouseCursorPosition(CGPoint(x: home.frame.midX + 70, y: top + 1)); live(0.1)
+        let early = unit.model.isOpen
+        live(0.9)
+        check(name + "opens when the pointer rests at the top edge near it", !early && unit.model.isOpen)
+        CGWarpMouseCursorPosition(CGPoint(x: home.frame.midX, y: top + 500)); live(1)
+        check(name + "and closes when it leaves", !unit.model.isOpen)
+        CGWarpMouseCursorPosition(was); CGAssociateMouseAndMouseCursorPosition(1)
+        Prefs.shared.island.showMusic = true; wait(0.5)
+    }
+
+    /// Everything on the screen, and the keyboard.
+    private static func windows(_ env: [String: String]) {
         let p = Prefs.shared, m = Modules.shared
-        p.dock.hideMacDock = false
-        p.dock.hiding = .never
-        p.menubar = MenuBarPrefs(items: [.overview, .cpu, .temperature, .ai, .git, .servers], repos: [env["SILL_REPO"]].compactMap { $0 })
-        p.general.freshLimits = false
+        // Not the AI reading: counting Claude's logs takes a while, and would still be going on while this measures idle use. The other half has it.
+        p.menubar = MenuBarPrefs(items: [.overview, .cpu, .temperature, .network, .git, .servers], repos: [env["SILL_REPO"]].compactMap { $0 })
         p.enabled = [.island, .dock, .tiles, .menubar]
         m.apply()
         wait(2.5)
+        wait(3) { NowPlaying.shared.track != nil }; wait(0.8)
+        design(m)
+        if m.island.main?.model.place.hasNotch == true { ThisMac.actsAsDesktop = true; m.island.stop(); m.island.start(); wait(0.8); design(m); ThisMac.actsAsDesktop = false; m.island.stop(); m.island.start(); wait(0.5) }
 
-        let windows = NSApp.windows.filter(\.isVisible)
-        let screen = NSScreen.screens[0], home = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? screen
-        let island = windows.first { $0.level.rawValue == Int(CGWindowLevelForKey(.mainMenuWindow)) + 3 }
-        check("island is at the top centre", island.map { abs($0.frame.midX - home.frame.midX) <= 1 && $0.frame.maxY == home.frame.maxY } ?? false, "\(island?.frame ?? .zero) notch \(m.island.model.place.hasNotch)")
-        let shut = island?.frame.width ?? 0
-        m.island.open(.stats); wait(0.6)
-        check("island opens", (island?.frame.width ?? 0) > 560, "\(island?.frame.size ?? .zero)")
-        m.island.model.isOpen = false; wait(1)
-        check("island closes and gives the menu bar back", abs((island?.frame.width ?? 0) - shut) < 160, "\(island?.frame.size ?? .zero)")
-
+        let windows = NSApp.windows.filter(\.isVisible), screen = NSScreen.screens[0]
         let bar = m.dock.barFrame ?? .zero
         check("dock fits the screen", bar.width > 200 && bar.width <= screen.frame.width && abs(bar.midX - screen.frame.midX) < 2, "\(bar) \(m.dock.model.apps.count) apps")
         check("dock lets clicks through away from the bar", windows.first { $0.level.rawValue == Int(CGWindowLevelForKey(.dockWindow)) }?.ignoresMouseEvents == !bar.contains(NSEvent.mouseLocation))
         check("tiles stay above the dock", TilesController.area(screen).maxY <= screen.frame.height - bar.height + 1)
         check("shortcuts registered", m.tiles.taken.isEmpty, "taken: " + m.tiles.taken.map(\.label).joined(separator: " "))
 
-        wait(3) { NowPlaying.shared.track != nil }
         check("reads the playing track", NowPlaying.shared.track?.title == "Probe Song", NowPlaying.shared.track?.title ?? "nothing")
         // Only ever skip the fake player's track, never something the user is listening to.
         if NowPlaying.shared.track?.title == "Probe Song" { NowPlaying.shared.next(); wait(0.4) }
 
         let places = m.menubar.places
         check("menu bar items are on screen", places.count == 6 && places.values.allSatisfy { r in r.width > 10 && NSScreen.screens.contains { $0.frame.intersects(r) } }, places.values.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width)) wide" }.sorted().joined(separator: " · "))
+        terminal(m.island.main!, folder: env["SILL_REPO"])
+
+        wait(1.5)
+        var moves = 0
+        let counter = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { _ in moves += 1 }
+        let c = cpuSeconds(); live(8)
+        if let counter { NSEvent.removeMonitor(counter) }
+        let share = (cpuSeconds() - c) / 8
+        // This build isn't optimised, and uses about twice what the real one does. The point is to catch work that never stops.
+        check("idle processor use is under 4%", share < 0.04, String(format: "%.2f%% of a core, with %d mouse moves", share * 100, moves))
+        if share >= 0.04 {
+            // It may not happen again, so say what it was busy with while it lasts.
+            let file = NSTemporaryDirectory() + "sill-busy.txt", look = Process()
+            look.executableURL = URL(fileURLWithPath: "/usr/bin/sample"); look.arguments = ["\(getpid())", "3", "-file", file]; look.standardOutput = FileHandle.nullDevice; look.standardError = FileHandle.nullDevice
+            let c = cpuSeconds(); try? look.run(); live(3.5); print("info", String(format: "%.2f%% while looking.", (cpuSeconds() - c) / 3.5 * 100), "What it was doing is in", file)
+        }
+    }
+
+    /// Everything Sill reads, with only two readings on the screen.
+    private static func figures(_ env: [String: String]) {
+        let p = Prefs.shared, m = Modules.shared
+        p.menubar = MenuBarPrefs(items: [.git, .servers], repos: [env["SILL_REPO"]].compactMap { $0 })
+        p.enabled = [.menubar]
+        m.apply()
+        Temperature.shared.want("test"); AIUsage.shared.want("test")
         wait(8) { Temperature.shared.processor != nil }
         check("reads temperatures", Temperature.shared.processor != nil, "\(Temperature.text(Temperature.shared.processor)) \(Temperature.text(Temperature.shared.graphics))")
 
@@ -151,13 +224,12 @@ enum SelfTest {
         check("limits don't wait for the logs", AIUsage.shared.asOf != nil || !AIUsage.shared.isHere, AIUsage.shared.summary == nil ? "the logs are still being counted" : "the logs were quicker")
         wait(60) { AIUsage.shared.summary != nil }
         if let s = AIUsage.shared.summary {
-            check("counts Claude Code's replies", true, String(format: "in %.1f s or less", Date().timeIntervalSince(began) + 2.5))
+            check("counts Claude Code's replies", true, String(format: "in %.1f s or less", Date().timeIntervalSince(began) ))
             for x in s.models { print("info usage", x.name, x.totals.written, x.totals.read, x.totals.replies) }
             print("info limits", AIUsage.shared.limits.map { "\($0.name) \(Figure.percent($0.used))" }.joined(separator: ", "))
         } else { check("counts Claude Code's replies", !AIUsage.shared.isHere) }
 
         cards()
-        terminal(m.island, folder: env["SILL_REPO"])
 
         let g = DevTools.shared.repos.first
         check("reads git", g?.changes == 1 && g?.branch == "trunk", "\(g?.branch ?? "none") \(g?.changes ?? -1)")
@@ -172,31 +244,40 @@ enum SelfTest {
         check("keychain key survives", sealed.flatMap { Vault(service: service)?.open($0) } == Data("x".utf8))
         SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary)
 
-        // The AI check runs twice a minute and would land in some of these windows and not in others, so it's measured by itself.
-        p.menubar.items.removeAll { $0 == .ai }; m.apply(); wait(1.5)
-        var moves = 0
-        let counter = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { _ in moves += 1 }
-        var c = cpuSeconds(); wait(8)
-        if let counter { NSEvent.removeMonitor(counter) }
-        let share = (cpuSeconds() - c) / 8
-        // This build isn't optimised, and uses about twice what the real one does. The point is to catch work that never stops.
-        check("idle processor use is under 4%", share < 0.04, String(format: "%.2f%% of a core, with %d mouse moves", share * 100, moves))
+        wait(2)
         let ai = AIUsage.shared
         for name in ["first, with what's new since", "second, with nothing new"] {
-            c = cpuSeconds(); ai.looked(); wait(20) { !ai.isReadingLogs }; wait(0.2)
-            print("info", name + ":", String(format: "one AI usage check takes %.0f ms of processor time", max(0, cpuSeconds() - c - share * 0.3) * 1000))
+            let c = cpuSeconds(); ai.looked(); wait(20) { !ai.isReadingLogs }; wait(0.2)
+            print("info", name + ":", String(format: "one AI usage check takes %.0f ms of processor time", max(0, cpuSeconds() - c) * 1000))
         }
 
-        // Last, because the bell keeps macOS's audio engine busy for a few seconds and would count as idle use.
+
+        // Last, because the bell keeps macOS's audio engine busy for a few seconds.
         var rang = false
         TimerCenter.shared.onRing = { _ in rang = true }
         TimerCenter.shared.start(minutes: 1.0 / 60); wait(2.5) { rang }
         check("a timer rings", rang)
+        Temperature.shared.drop("test"); AIUsage.shared.drop("test")
+    }
 
-        m.stopAll(); NowPlaying.shared.stop()
-        check("everything is put away", !NSApp.windows.contains { $0.isVisible && $0 is FloatingPanel })
+    /// Two halves, so scripts/selftest.sh can run them side by side: "windows" has the screen and the keyboard, and "figures" only reads.
+    static func run(_ part: String) -> Never {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        Disk.folder = FileManager.default.temporaryDirectory.appendingPathComponent("sill-selftest-\(getpid())")
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.finishLaunching()
+        app.mainMenu = AppDelegate.keyMenu()
+        let p = Prefs.shared
+        p.dock.hideMacDock = false
+        p.dock.hiding = .never
+        p.general.freshLimits = false
+        part == "figures" ? figures(ProcessInfo.processInfo.environment) : windows(ProcessInfo.processInfo.environment)
+
+        Modules.shared.stopAll(); NowPlaying.shared.stop()
+        check(part + ": everything is put away", !NSApp.windows.contains { $0.isVisible && $0 is FloatingPanel })
         try? FileManager.default.removeItem(at: Disk.folder)
-        print(failures == 0 ? "PASS" : "\(failures) FAILED")
+        print(failures == 0 ? "PASS" : "\(failures) FAILED", part)
         exit(failures == 0 ? 0 : 1)
     }
 }

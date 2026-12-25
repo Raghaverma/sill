@@ -27,9 +27,10 @@ enum Snapshots {
     static func run(to folder: URL) -> Never {
         prepare(folder)
         let notch = CGSize(width: 184, height: 32)
-        func island(_ open: Bool, _ tab: IslandTab = .home, notch has: Bool = true) -> some View {
+        func island(_ open: Bool, _ tab: IslandTab = .home, notch has: Bool = true, narrow: Bool = false) -> some View {
             let m = IslandModel()
-            m.place = IslandPlace(hasNotch: has, notch: has ? notch : CGSize(width: 72, height: 24))
+            m.place = IslandPlace(hasNotch: has, notch: has ? notch : CGSize(width: 0, height: 30))
+            m.place.isNarrow = narrow
             m.isOpen = open; m.tab = tab
             // The real notch hides whatever is behind it, so draw it: anything it covers here is covered on the Mac too.
             return IslandView(model: m).overlay(alignment: .top) { if has { NotchShape(flare: 0, radius: 9).fill(Color(white: 0.24)).frame(width: notch.width, height: notch.height) } }
@@ -50,7 +51,27 @@ enum Snapshots {
         let slide = PadModel(); slide.zone = .slider(.right); slide.level = 0.62
 
         shoot("island-closed", island(false), 460, 60, folder)
-        shoot("island-pill", island(false, notch: false), 460, 60, folder)
+        let timers = TimerCenter.shared.timers
+        shoot("glass-both", island(false, notch: false), 460, 44, folder)
+        Prefs.shared.island.showTimers = false
+        shoot("glass-music", island(false, notch: false), 460, 44, folder); shoot("glass-music-light", island(false, notch: false), 460, 44, folder, dark: false)
+        Prefs.shared.island.showTimers = true; Prefs.shared.island.showMusic = false
+        shoot("glass-timer", island(false, notch: false), 460, 44, folder)
+        shoot("glass-narrow-timer", island(false, notch: false, narrow: true), 460, 44, folder)
+        Prefs.shared.island.showMusic = true; shoot("glass-narrow-both", island(false, notch: false, narrow: true), 460, 44, folder); Prefs.shared.island.showMusic = false
+        Prefs.shared.island.showTimers = false
+        shoot("glass-idle", island(false, notch: false), 460, 44, folder); shoot("glass-idle-light", island(false, notch: false), 460, 44, folder, dark: false)
+        Signs.shared.post(Sign(symbol: "speaker.wave.2.fill", text: "Volume", level: 0.6), seconds: 60); shoot("glass-volume", island(false, notch: false), 460, 44, folder)
+        Signs.shared.post(Sign(symbol: "checkmark.circle.fill", text: "Updated to 1.4"), seconds: 60); shoot("glass-sign", island(false, notch: false), 460, 44, folder)
+        Signs.shared.post(Sign(symbol: "circle", text: ""), seconds: 0); RunLoop.main.run(until: Date() + 0.1)
+        Prefs.shared.island.showTimers = true; Prefs.shared.island.showMusic = true
+        _ = timers
+        for t in [IslandTab.home, .timers, .terminal, .ai, .clipboard] { shoot("glass-" + t.rawValue, island(true, t, notch: false), 720, t.height + 130, folder) }
+        for t in [IslandTab.home, .ai] { shoot("glass-" + t.rawValue + "-light", island(true, t, notch: false), 720, t.height + 130, folder, dark: false) }
+        for laptop in [true, false] { shoot(laptop ? "map-laptop" : "map-desktop", ScreenMap(hover: .constant(nil), isLaptop: laptop) { _ in }.frame(width: 520, height: 330), 580, 380, folder) }
+        let next = Release(version: "1.4.0", minimumSystem: "26.0", url: URL(string: "https://example.com")!, size: 1, sha256: "", notes: ["Song lyrics in the island.", "Fixes a timer that rang twice."])
+        for (n, s) in [("ready", Updater.State.ready(next)), ("downloading", .downloading(next, 0.4)), ("today", .upToDate), ("failed", .failed(UpdateError.cantMove.localizedDescription))] { Updater.shared.fake(s); shoot("update-" + n, UpdateBox().frame(width: 560), 620, 230, folder) }
+        Updater.shared.fake(.idle)
         for t in IslandTab.allCases { shoot("island-" + t.rawValue, island(true, t), 720, t.height + 80, folder) }
         shoot("card-ai", AIUsageView().modifier(CardChrome()), 360, 560, folder)
         shoot("card-ai-light", AIUsageView().modifier(CardChrome()), 360, 560, folder, dark: false)

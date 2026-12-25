@@ -2,39 +2,32 @@ import SwiftUI
 
 struct IslandView: View {
     var model: IslandModel
+    var body: some View { if model.place.hasNotch { NotchIsland(model: model) } else { GlassIsland(model: model) } }
+}
+
+/// The island around a notch. Black, because the notch is.
+private struct NotchIsland: View {
+    var model: IslandModel
 
     var body: some View {
-        let size = model.size
+        let size = model.size, shape = NotchShape(flare: model.isOpen ? 12 : 5, radius: model.isOpen ? 28 : 10)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 if model.isOpen { OpenIsland(model: model).transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top))) }
                 else { ClosedIsland(model: model).transition(.opacity) }
             }
             .frame(width: size.width, height: size.height, alignment: .top)
-            .background { shape }
-            .clipShape(clip)
+            .background { shape.fill(.black) }
+            .clipShape(shape)
             Spacer(minLength: 0)
         }
-        .padding(.top, model.place.top)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: model.isOpen)
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: model.wing)
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: model.tab)
         .animation(.snappy(duration: 0.2), value: model.live)
+        .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
-    }
-
-    @ViewBuilder private var shape: some View {
-        if model.place.hasNotch {
-            NotchShape(flare: model.isOpen ? 12 : 5, radius: model.isOpen ? 28 : 10).fill(.black)
-        } else {
-            RoundedRectangle(cornerRadius: model.isOpen ? 28 : model.size.height / 2, style: .continuous).fill(.black)
-        }
-    }
-
-    private var clip: AnyShape {
-        model.place.hasNotch ? AnyShape(NotchShape(flare: model.isOpen ? 12 : 5, radius: model.isOpen ? 28 : 10))
-            : AnyShape(RoundedRectangle(cornerRadius: model.isOpen ? 28 : model.size.height / 2, style: .continuous))
     }
 }
 
@@ -57,7 +50,7 @@ private struct ClosedIsland: View {
 
     @ViewBuilder private var left: some View {
         switch model.live {
-        case .none: EmptyView()
+        case .none, .file: EmptyView()
         case .sign(let s): Image(systemName: s.symbol).font(.system(size: 13, weight: .semibold)).contentTransition(.symbolEffect(.replace))
         case .timer:
             if music.isPlaying, Prefs.shared.island.showMusic { Artwork(size: model.place.notch.height - 10) }
@@ -68,7 +61,7 @@ private struct ClosedIsland: View {
 
     @ViewBuilder private var right: some View {
         switch model.live {
-        case .none: EmptyView()
+        case .none, .file: EmptyView()
         case .sign(let s):
             if let level = s.level {
                 ZStack(alignment: .leading) {
@@ -89,54 +82,35 @@ private struct ClosedIsland: View {
     }
 }
 
-private struct OpenIsland: View {
+/// What's inside when it's open, whichever design it's in.
+struct OpenIsland: View {
     @Bindable var model: IslandModel
-    private var battery: BatteryState? { SystemMonitor.shared.battery }
 
     var body: some View {
+        let isTerminal = model.tab == .terminal
         VStack(spacing: 0) {
-            let tabs = Prefs.shared.island.tabs
-            HStack(spacing: 0) {
-                ForEach(tabs) { tab in
-                    Button { model.tab = tab; model.onSelect?(tab) } label: {
-                        Image(systemName: tab.symbol).font(.system(size: 12, weight: .semibold)).frame(width: model.place.tabWidth(tabs.count), height: 24)
-                            .foregroundStyle(model.tab == tab ? Color.sill : .white.opacity(0.55)).contentShape(.rect)
-                    }
-                    .buttonStyle(.plain).help(tab.title).accessibilityLabel(tab.title)
-                }
-                Spacer(minLength: 0)
-                if let b = battery {
-                    Text("\(b.level)%").font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.white.opacity(0.7))
-                    Image(systemName: b.pluggedIn ? "bolt.fill" : "battery.75percent").font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).padding(.leading, 3)
-                }
-                Button("Keep Awake", systemImage: KeepAwake.shared.isOn ? "cup.and.saucer.fill" : "cup.and.saucer") { KeepAwake.shared.toggle() }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).font(.system(size: 12)).frame(width: 26, height: 24)
-                    .foregroundStyle(KeepAwake.shared.isOn ? Color.sill : .white.opacity(0.55)).help(KeepAwake.shared.isOn ? "Let your Mac sleep" : "Keep your Mac awake")
-            }
-            .padding(.horizontal, 14).frame(height: model.place.hasNotch ? model.place.notch.height : 32)
-
-            content.padding(.horizontal, model.tab == .terminal ? 14 : 20).padding(.top, model.tab == .terminal ? 4 : 10).padding(.bottom, model.tab == .terminal ? 0 : 18)
+            if model.place.hasNotch { NotchTabs(model: model) } else { GlassTabs(model: model) }
+            content.padding(.horizontal, isTerminal ? 14 : 20).padding(.top, isTerminal ? 4 : 10).padding(.bottom, isTerminal ? 0 : 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .foregroundStyle(.white)
         .overlay {
             if model.dropping {
                 VStack(spacing: 8) {
                     Image(systemName: "tray.and.arrow.down").font(.system(size: 26))
                     Text("Drop to keep on the shelf").font(.system(size: 14, weight: .semibold))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.92)).foregroundStyle(Color.sill).allowsHitTesting(false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(model.place.hasNotch ? AnyShapeStyle(.black.opacity(0.92)) : AnyShapeStyle(.regularMaterial)).foregroundStyle(Color.sill).allowsHitTesting(false)
             }
         }
     }
 
     @ViewBuilder private var content: some View {
         switch model.tab {
-        case .home: HomeTab()
+        case .home: HomeTab(isGlass: !model.place.hasNotch)
         case .timers:
             VStack(alignment: .leading, spacing: 14) {
                 Presets(minutes: [1, 5, 10, 15, 25, 45, 60])
-                if TimerCenter.shared.timers.isEmpty { Text("Pick a length and it counts down beside the notch.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)) }
+                if TimerCenter.shared.timers.isEmpty { Text("Pick a length and it counts down up here.").font(.system(size: 12)).foregroundStyle(.secondary) }
                 else { ScrollView { TimerList() } }
             }
         case .upNext: AgendaList()
@@ -153,18 +127,43 @@ private struct OpenIsland: View {
             }
         case .clipboard: ClipTab()
         case .notes: NoteCard(size: CGSize(width: 600, height: 160))
-        case .terminal: TerminalTab()
+        case .terminal: TerminalTab(isGlass: !model.place.hasNotch, isOpen: model.isOpen)
         case .ai: AIUsageView(isWide: true)
         case .stats: StatsTab()
         }
     }
 }
 
+/// The tabs beside the notch, all of them to its left.
+private struct NotchTabs: View {
+    @Bindable var model: IslandModel
+    var body: some View {
+        let tabs = Prefs.shared.island.tabs
+        HStack(spacing: 0) {
+            ForEach(tabs) { tab in
+                Button { model.tab = tab; model.onSelect?(tab) } label: {
+                    Image(systemName: tab.symbol).font(.system(size: 12, weight: .semibold)).frame(width: model.place.tabWidth(tabs.count), height: 24)
+                        .foregroundStyle(model.tab == tab ? AnyShapeStyle(Color.sill) : AnyShapeStyle(.secondary)).contentShape(.rect)
+                }
+                .buttonStyle(.plain).help(tab.title).accessibilityLabel(tab.title)
+            }
+            Spacer(minLength: 0)
+            if let b = SystemMonitor.shared.battery {
+                HStack(spacing: 3) { Text("\(b.level)%").monospacedDigit(); Image(systemName: b.pluggedIn ? "bolt.fill" : "battery.75percent") }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            }
+            KeepAwakeButton().frame(width: 26, height: 24)
+        }
+        .padding(.horizontal, 14).frame(height: model.place.notch.height)
+    }
+}
+
 private struct TerminalTab: View {
+    var isGlass: Bool
+    var isOpen: Bool
     private var terminal: IslandTerminal { .shared }
     var body: some View {
         ZStack {
-            if let view = terminal.view { ShellBox(view: view).id(ObjectIdentifier(view)) }
+            if let view = terminal.view { ShellBox(view: view, isOpen: isOpen).id(ObjectIdentifier(view)) }
             if terminal.hasEnded {
                 VStack(spacing: 10) {
                     Text("The shell has ended").font(.system(size: 14, weight: .semibold))
@@ -174,6 +173,9 @@ private struct TerminalTab: View {
             }
         }
         .frame(width: IslandTerminal.size.width, height: IslandTerminal.size.height)
+        .environment(\.colorScheme, .dark)
+        // Text on glass is hard to read by the page, so the terminal keeps its black.
+        .background { if isGlass { RoundedRectangle(cornerRadius: 21).fill(.black).padding(-7) } }
         .onAppear { if terminal.view == nil { terminal.start() } }
     }
 }
@@ -181,15 +183,18 @@ private struct TerminalTab: View {
 /// Holds the one terminal view. It keeps its size while the island grows around it, so the shell isn't told about every step.
 private struct ShellBox: NSViewRepresentable {
     var view: NSView
+    /// There's one terminal for all the islands. One that's on its way out mustn't take it back.
+    var isOpen: Bool
     func makeNSView(context: Context) -> NSView { NSView() }
     func updateNSView(_ box: NSView, context: Context) {
-        guard view.superview !== box else { return }
+        guard isOpen, view.superview !== box else { return }
         view.frame = CGRect(origin: .zero, size: IslandTerminal.size)
         box.addSubview(view)
     }
 }
 
 private struct HomeTab: View {
+    var isGlass: Bool
     private var music: NowPlaying { .shared }
     var body: some View {
         if let t = music.track {
@@ -200,9 +205,9 @@ private struct HomeTab: View {
                 .buttonStyle(.plain).padding(.leading, 6)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
-                    Text(t.artist).font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                    Text(t.artist).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
                     Spacer(minLength: 6)
-                    Scrubber(tint: Color(nsColor: music.tint))
+                    Scrubber(tint: isGlass ? .sill : Color(nsColor: music.tint))
                     Transport(size: 17).frame(maxWidth: .infinity).padding(.top, 4)
                 }
                 .frame(height: 132)
@@ -211,9 +216,9 @@ private struct HomeTab: View {
         } else {
             HStack(spacing: 30) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(Date(), format: .dateTime.weekday(.wide)).font(.system(size: 13)).foregroundStyle(.white.opacity(0.6))
+                    Text(Date(), format: .dateTime.weekday(.wide)).font(.system(size: 13)).foregroundStyle(.secondary)
                     Text(Date(), format: .dateTime.day().month(.wide)).font(.system(size: 24, weight: .semibold)).fontWidth(.expanded)
-                    Text("Nothing is playing.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).padding(.top, 6)
+                    Text("Nothing is playing.").font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 6)
                     Presets().padding(.top, 8)
                 }
                 AgendaList().frame(maxWidth: .infinity, alignment: .leading)
@@ -228,14 +233,14 @@ private struct ClipTab: View {
     var body: some View {
         let items = Array((history.items.filter(\.pinned) + history.items.filter { !$0.pinned }).filter { !$0.secret }.prefix(8))
         if !Prefs.shared.enabled.contains(.clipboard) {
-            Text("Turn on Clipboard in Sill’s settings to see your copies here.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+            Text("Turn on Clipboard in Sill’s settings to see your copies here.").font(.system(size: 12)).foregroundStyle(.secondary)
         } else if items.isEmpty {
-            Text("Copy something and it shows up here.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+            Text("Copy something and it shows up here.").font(.system(size: 12)).foregroundStyle(.secondary)
         } else {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(items) { item in
                     Button { history.copy(item); Signs.shared.post(Sign(symbol: "checkmark", text: "Copied")) } label: {
-                        ClipThumb(item: item).frame(height: 74).frame(maxWidth: .infinity).background(.white.opacity(0.09), in: .rect(cornerRadius: 12))
+                        ClipThumb(item: item).frame(height: 74).frame(maxWidth: .infinity).background(Color.primary.opacity(0.1), in: .rect(cornerRadius: 12))
                             .overlay(alignment: .topTrailing) { if item.pinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(Color.sill).padding(7) } }
                     }
                     .buttonStyle(.plain)
@@ -258,7 +263,7 @@ private struct StatsTab: View {
     }
     private func stat(_ name: String, _ value: String, _ history: [Double], _ top: Double?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(name).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+            Text(name).font(.system(size: 12)).foregroundStyle(.secondary)
             Text(value).font(.system(size: 19, weight: .semibold)).monospacedDigit().lineLimit(1)
             Sparkline(values: history, top: top).frame(height: 78)
         }

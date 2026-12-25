@@ -6,7 +6,7 @@ MainActor.assumeIsolated {
         Snapshots.run(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
     }
     if let i = CommandLine.arguments.firstIndex(of: "--pictures"), CommandLine.arguments.count > i + 1 { Pictures.run(to: URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
-    if CommandLine.arguments.contains("--selftest") { SelfTest.run() }
+    if let i = CommandLine.arguments.firstIndex(of: "--selftest") { SelfTest.run(CommandLine.arguments.dropFirst(i + 1).first ?? "windows") }
     if CommandLine.arguments.contains("--ask") { SelfTest.ask() }
     #endif
     let app = NSApplication.shared

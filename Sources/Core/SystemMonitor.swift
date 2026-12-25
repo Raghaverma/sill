@@ -210,6 +210,7 @@ final class SystemMonitor {
     }
 
     private static func readBattery() -> BatteryState? {
+        guard !ThisMac.actsAsDesktop else { return nil }
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
         for source in list {

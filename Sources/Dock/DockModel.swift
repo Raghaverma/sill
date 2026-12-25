@@ -113,7 +113,7 @@ final class DockModel {
 
     /// The icon size and widgets that fit across a screen: smaller icons first, then fewer widgets.
     static func fit(_ p: DockPrefs, icons n: Int, across width: CGFloat) -> (size: CGFloat, widgets: [DockWidget]) {
-        var widgets = p.widgets
+        var widgets = p.widgets.filter(ThisMac.offers)
         while true {
             // Every width is a fixed part plus some number of icon widths.
             var fixed = CGFloat(n) * 6 + 40, icons = CGFloat(n)
