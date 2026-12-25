@@ -13,12 +13,15 @@ version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' $app/Con
 minimum=$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' $app/Contents/Info.plist)
 rm -rf $out && mkdir -p $out
 
+# The debugging entries hold the path of every source file on this Mac, and make up half of the program.
+xcrun strip -Sx $app/Contents/MacOS/Sill 2>/dev/null
 xcrun swiftc -suppress-warnings scripts/sign.swift -o build/sign
 key app | build/sign app $app
 # The same test a copy of Sill puts an update to.
 rule=$(sed -n 's/.*static let requirement = "\(.*\)"$/\1/p' Sources/Core/Updater.swift | sed 's/\\"/"/g')
 codesign --verify --strict -R="$rule" $app || { echo "It isn't signed with the key that Sill looks for."; exit 1; }
 [[ $(codesign -dvv $app 2>&1) != *@* ]] || { echo "There's an email address in the signature."; exit 1; }
+! grep -raq "$HOME" $app || { echo "There are paths from this Mac in the app."; exit 1; }
 [[ -f $app/Contents/Resources/Licences.txt ]] || { echo "The licences are missing."; exit 1; }
 
 # What's new, from the changelog's entry for this version.
