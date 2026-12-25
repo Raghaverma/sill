@@ -57,7 +57,7 @@ struct ClipPanelView: View {
             HStack(spacing: 16) {
                 hint("↩", model.picked.count > 1 ? "Paste \(model.picked.count) joined" : "Paste"); hint("⇧↩", "Plain text"); hint("⌘K", "Change"); hint("⌘P", "Pin"); hint("⌘⌫", "Forget")
                 Spacer()
-                if !history.saves { Text("Keychain is locked, so copies aren’t saved.").foregroundStyle(Color.sill) }
+                if !history.saves { Button(history.isAsking ? "Waiting for your password" : "Unlock saved copies…") { history.unlock() }.buttonStyle(.plain).foregroundStyle(Color.sill).disabled(history.isAsking) }
             }
             .font(.system(size: 11)).padding(.horizontal, 20).frame(height: 36)
         }

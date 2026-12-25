@@ -94,6 +94,7 @@ enum Snapshots {
         shoot("settings-home", SettingsView(), 860, 760, folder, plain: true)
         shoot("settings-home-light", SettingsView(), 860, 760, folder, dark: false, plain: true)
         for m in ModuleID.allCases { shoot("settings-" + m.rawValue, SettingsView(page: m), 860, 760, folder, plain: true) }
+        ClipHistory.shared.fake(locked: true); shoot("settings-clipboard-locked", SettingsView(page: .clipboard), 860, 760, folder, plain: true); ClipHistory.shared.fake()
 
         // The menu bar's own drawings, enlarged.
         let faces = MenuBarItem.allCases.map { MenuBarFace($0, style: .both) }

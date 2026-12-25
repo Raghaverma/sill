@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import ServiceManagement
 
 /// What a new version says about itself. The whole of it is signed, so nobody can change a word on the way.
 struct Release: Codable, Equatable {
@@ -103,6 +104,8 @@ final class Updater {
     @ObservationIgnored private var staged: URL?
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var isBusy = false
+    /// Sill is quitting to make way for the new version.
+    @ObservationIgnored private(set) var isLeaving = false
     @ObservationIgnored private var nextTry = Date.distantPast
     @ObservationIgnored private var told = ""
     /// Set by scripts/updatetest.sh, which can't wait for hours or for the user to leave.
@@ -111,7 +114,7 @@ final class Updater {
     @ObservationIgnored private var patience = 180.0
     private var marker: URL { Disk.url("updating.json") }
     private var refused: URL { Disk.url("refused-update") }
-    private struct Marker: Codable { var from: String; var to: String }
+    private struct Marker: Codable { var from: String; var to: String; var login: Bool? }
 
     private init() {
         #if DEBUG
@@ -231,7 +234,7 @@ final class Updater {
         // It has been lying around since it was checked.
         guard isSill(staged, r) else { state = .failed(UpdateError.notSill.localizedDescription); return }
         let last = Disk.url("previous-version")
-        Disk.save(Marker(from: Self.version, to: r.version), to: "updating.json")
+        Disk.save(Marker(from: Self.version, to: r.version, login: SMAppService.mainApp.status == .enabled), to: "updating.json")
         guard renamex_np(staged.path, app.path, UInt32(RENAME_SWAP)) == 0 else {
             try? files.removeItem(at: marker)
             state = .failed(UpdateError.cantWrite.localizedDescription)
@@ -242,6 +245,8 @@ final class Updater {
         try? files.moveItem(at: staged, to: last)
         try? files.removeItem(at: staged.deletingLastPathComponent())
         self.staged = nil
+        isLeaving = true
+        ClipHistory.shared.handOver()
         Self.open(app, previous: last, marker: marker, refused: refused, version: r.version, folder: ProcessInfo.processInfo.environment["SILL_FOLDER"] ?? "")
         NSApp.terminate(nil)
     }
@@ -284,6 +289,8 @@ final class Updater {
         // If someone has put in another version by hand since, there's nothing to go back to.
         DispatchQueue.global().asyncAfter(deadline: .now() + (m.to == Self.version ? 4 : 0)) { for u in done { try? FileManager.default.removeItem(at: u) } }
         guard m.to == Self.version else { return }
+        // In case macOS took the new version for a stranger and stopped opening it at login.
+        if m.login == true, SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated { Signs.shared.post(Sign(symbol: "checkmark.circle.fill", text: "Updated to \(m.to)"), seconds: 5) } }
     }
 

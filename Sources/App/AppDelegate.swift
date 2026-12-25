@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             exit(0)
         }
         Updater.shared.finishLastUpdate()
+        // By then it's clear this version works, and won't be swapped back for one that needs the key where it was.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { Vault.settle() }
         #if DEBUG
         // For scripts/updatetest.sh: macOS asking for a password holds everything up from here on.
         if FileManager.default.fileExists(atPath: Disk.url("test-wait").path) { Thread.sleep(forTimeInterval: 60) }
@@ -30,6 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Permissions.shared.watch()
         wireSigns()
         Modules.shared.apply()
+        #if DEBUG
+        if FileManager.default.fileExists(atPath: Disk.url("test-clip").path) { ClipHistory.shared.rehearse() }
+        #endif
         Updater.shared.start()
 
         // Quit cleanly when told to from outside too, so the Mac's Dock always comes back.
@@ -50,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !testing else { return }
         Prefs.shared.save()
         Updater.shared.quitting()
+        if !Updater.shared.isLeaving { Vault.settle() }
         Modules.shared.stopAll()
         NowPlaying.shared.stop()
         KeepAwake.shared.off()

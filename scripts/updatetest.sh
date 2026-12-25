@@ -11,7 +11,7 @@ temp_items=${TMPDIR%/}/TemporaryItems
 register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 running() { for p in $(pgrep -x Sill); do [[ $(ps -o comm= -p $p) == "$where/SillTest-$1.app/Contents/MacOS/Sill" ]] && echo $p; done }
 cleanup() {
-  for n in $all; do for p in $(running $n); do kill -9 $p; done; $register -u $where/SillTest-$n.app 2>/dev/null; rm -rf $where/SillTest-$n.app; done
+  for n in $all; do security delete-generic-password -s "in.raghav.sill.clipboard $tmp/data-$n" > /dev/null 2>&1; for p in $(running $n); do kill -9 $p; done; $register -u $where/SillTest-$n.app 2>/dev/null; rm -rf $where/SillTest-$n.app; done
   kill $server 2>/dev/null
   defaults delete $id 2>/dev/null
   rm -rf $tmp ~/Library/Preferences/$id.plist ~/Library/Caches/$id ~/Library/HTTPStorages/$id
@@ -46,7 +46,8 @@ offer() {
   print -- '- **Something** new' > $tmp/notes
   sed -n 1p $tmp/$2.pair | $tmp/sign feed $tmp/web/$1/Sill.zip 9.0 26.0 http://127.0.0.1:$port/$1/Sill.zip $tmp/notes $tmp/web/$1/update.json || exit 1
 }
-mkdir -p $tmp/web/{good,asks,crash,hang,torn,forged,impostor,quit} $tmp/data-asks
+mkdir -p $tmp/web/{good,asks,crash,hang,torn,forged,impostor,quit} $tmp/data-{good,asks,crash}
+touch $tmp/data-{good,crash}/test-clip
 app $tmp/old 1.0 maker
 app $tmp/new-good 9.0 maker
 app $tmp/new-crash 9.0 maker 'int main(void) { return 1; }'
@@ -90,10 +91,15 @@ check "good: updated, running, and tidied up in $((SECONDS - began)) s" "$(versi
 check "good: macOS takes it for the same app" "$(codesign -d -r- $where/SillTest-good.app 2>/dev/null)" "$old"
 check "good: settings are still there" "$(cat $tmp/data-good/settings/enabled.json)" "[]"
 
+until_ 12 '[[ ! -e $tmp/data-good/clipboard/handover ]]'
+check "good: the new version can read the old one's clipboard history, and nobody is asked" "$(tr '\n' ' ' < $tmp/data-good/test-clip.log)$(ls $tmp/data-good/clipboard | tr '\n' ' ')" "1.0 reads [] 9.0 reads [from 1.0] history "
+
 for n in crash hang; do
   until_ 50 '[[ $(version $n) == 1.0 && -f $tmp/data-$n/refused-update && ! -e $tmp/data-$n/updating.json && -n $(running $n) ]]'
   check "$n: the old version is back and running after $((SECONDS - began)) s" "$(version $n) $(running $n | wc -l | tr -d ' ') $(there $n)$(cat $tmp/data-$n/refused-update 2>/dev/null)" "1.0 1 refused-update 9.0"
 done
+until_ 12 '[[ ! -e $tmp/data-crash/clipboard/handover && $(wc -l < $tmp/data-crash/test-clip.log) -ge 2 ]]'
+check "crash: the old version can still read its own" "$(tr '\n' ' ' < $tmp/data-crash/test-clip.log)$(ls $tmp/data-crash/clipboard | tr '\n' ' ')" "1.0 reads [] 1.0 reads [from 1.0] history "
 check "asks: a version that waits for the user is left alone" "$(version asks) $(running asks | wc -l | tr -d ' ') $(there asks)" "9.0 1 "
 kill $(running crash); until_ 5 '[[ -z $(running crash) ]]'; rm -f $tmp/data-crash/update-checked.json; begin crash; until_ 10 "grep -q failed $tmp/crash.log"
 check "crash: it says so, and doesn't try that version again by itself" "$(grep -c "9.0 didn’t start on this Mac" $tmp/crash.log) $(grep -c ready $tmp/crash.log)" "1 0"

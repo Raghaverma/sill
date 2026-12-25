@@ -1,5 +1,10 @@
 # What's new
 
+## 1.3.1
+
+- **Updates don't need your password.** macOS wanted it before each new version could read your clipboard history. From now on, each version passes the key to the next. If you have 1.3.0, you'll be asked one last time.
+- When macOS does ask, the rest of Sill carries on instead of waiting for your answer.
+
 ## 1.3.0
 
 - **Sill updates itself.** It looks for a new version a few times a day, checks it's genuine, and swaps it in while you're away. You can have it ask first, or never look.

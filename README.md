@@ -187,7 +187,7 @@ You can change every window shortcut, the double-tap key and the trackpad key in
 
 And what stays here:
 
-- **Your clipboard** is encrypted with a key in your keychain. Sill skips password managers and anything an app marks as private.
+- **Your clipboard** is encrypted with a key in your keychain. Sill skips password managers and anything an app marks as private. While Sill updates itself, that key spends a few seconds in a file only your account can read, because macOS won't let one version pass it straight to the next.
 - **AI Usage** reads limits, times and token counts from what Claude Code keeps on your Mac. It never keeps a prompt or an answer, and never sees your sign-in.
 - **The terminal** says no when a server you're connected to asks it for your clipboard.
 

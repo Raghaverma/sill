@@ -240,8 +240,15 @@ enum SelfTest {
         print("info", "brightness", Brightness.level.map { "\($0)" } ?? "unavailable")
 
         let service = "in.raghav.sill.selftest"
-        let sealed = Vault(service: service)?.seal(Data("x".utf8))
-        check("keychain key survives", sealed.flatMap { Vault(service: service)?.open($0) } == Data("x".utf8))
+        let sealed = Vault.find(service)?.seal(Data("x".utf8)), file = Disk.url("clipboard/handover").path
+        func readable() -> Bool { sealed.flatMap { Vault.find(service)?.open($0) } == Data("x".utf8) }
+        check("keychain key survives", readable() && !FileManager.default.fileExists(atPath: file))
+        Vault.handOver(nil, service)
+        let mode = (try? FileManager.default.attributesOfItem(atPath: file))?[.posixPermissions] as? Int
+        SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary)
+        let without = readable()
+        Vault.settle(service)
+        check("the next version is handed the key, then the file goes", mode == 0o600 && without && readable() && !FileManager.default.fileExists(atPath: file))
         SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary)
 
         wait(2)

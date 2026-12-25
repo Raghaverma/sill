@@ -1,36 +1,15 @@
 import AppKit
 import CryptoKit
 
-/// Encrypts the history. The key lives in the login keychain and never on disk.
-struct Vault {
-    let key: SymmetricKey
-
-    init(key: SymmetricKey) { self.key = key }
-
-    /// Nil when the keychain won't answer. The history then stays in memory only, so a saved one is never overwritten.
-    init?(service: String) {
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "history"]
-        var found: AnyObject?
-        let status = SecItemCopyMatching(base.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &found)
-        if status == errSecSuccess, let d = found as? Data { key = SymmetricKey(data: d); return }
-        guard status == errSecItemNotFound else { return nil }
-        let new = SymmetricKey(size: .bits256)
-        let data = new.withUnsafeBytes { Data($0) }
-        guard SecItemAdd(base.merging([kSecValueData as String: data]) { $1 } as CFDictionary, nil) == errSecSuccess else { return nil }
-        key = new
-    }
-
-    func seal(_ d: Data) -> Data? { try? AES.GCM.seal(d, using: key).combined }
-    func open(_ d: Data) -> Data? { (try? AES.GCM.SealedBox(combined: d)).flatMap { try? AES.GCM.open($0, using: key) } }
-}
-
 @MainActor @Observable
 final class ClipHistory {
     static let shared = ClipHistory()
 
     private(set) var items: [ClipItem] = []
     private(set) var pausedUntil: Date?
+    /// Off while the key is out of reach. Copies are then only remembered until Sill closes, and what was saved before is left alone.
     private(set) var saves = true
+    private(set) var isAsking = false
 
     @ObservationIgnored private var vault: Vault?
     @ObservationIgnored private var timer: Timer?
@@ -43,11 +22,10 @@ final class ClipHistory {
     func start() {
         guard timer == nil else { return }
         if vault == nil {
-            vault = Vault(service: "in.raghav.sill.clipboard")
-            saves = vault != nil
-            if let d = try? Data(contentsOf: Disk.url("clipboard/history")), let v = vault {
-                if let plain = v.open(d), let list = try? JSONDecoder().decode([ClipItem].self, from: plain) { items = list }
-                else { try? FileManager.default.moveItem(at: Disk.url("clipboard/history"), to: Disk.url("clipboard/history-unreadable-\(Int(Date().timeIntervalSince1970))")) }
+            if let v = Vault.find() { use(v) } else {
+                saves = false
+                // A test copy never puts a password box on the screen.
+                if Vault.ownFolder == nil { unlock() }
             }
         }
         // Start from now: whatever was copied before Sill opened isn't its business.
@@ -59,6 +37,48 @@ final class ClipHistory {
     }
 
     func stop() { timer?.invalidate(); timer = nil; flush() }
+
+    /// Has macOS ask for the password that gets the key. Everything else carries on in the meantime.
+    func unlock() {
+        guard vault == nil, !isAsking else { return }
+        isAsking = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let v = Vault.ask()
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                self.isAsking = false
+                if let v { self.use(v) }
+            } }
+        }
+    }
+
+    private func use(_ v: Vault) {
+        vault = v
+        saves = true
+        guard let d = try? Data(contentsOf: Disk.url("clipboard/history")) else { return }
+        guard let plain = v.open(d), let saved = try? JSONDecoder().decode([ClipItem].self, from: plain) else {
+            try? FileManager.default.moveItem(at: Disk.url("clipboard/history"), to: Disk.url("clipboard/history-unreadable-\(Int(Date().timeIntervalSince1970))"))
+            return
+        }
+        // Whatever was copied while it waited is newer than what was saved.
+        let new = items
+        items = new + saved.filter { old in !new.contains { $0.isSame(as: old) } }
+        dirty = !new.isEmpty
+    }
+
+    /// The next version gets the key, as macOS won't let it have it.
+    func handOver() { Vault.handOver(vault) }
+
+    #if DEBUG
+    /// For scripts/updatetest.sh: notes what it could still read after an update, and leaves something for the next version. It never looks at the real clipboard.
+    func rehearse() {
+        start()
+        pause(for: 3600)
+        let log = Disk.url("test-clip.log"), before = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        try? (before + "\(Updater.version) \(saves ? "reads" : "is locked out of") [\(items.map(\.text).joined(separator: ", "))]\n").write(to: log, atomically: true, encoding: .utf8)
+        add(ClipItem(kind: .text, text: "from \(Updater.version)"))
+        flush()
+    }
+    #endif
 
     private func poll() {
         if let p = pausedUntil, p < Date() { pausedUntil = nil }
@@ -185,8 +205,9 @@ final class ClipHistory {
         seen = b.changeCount
     }
 
-    func fake() {
+    func fake(locked: Bool = false) {
         vault = Vault(key: SymmetricKey(size: .bits256))
+        saves = !locked
         let now = Date()
         func ago(_ m: Double) -> Date { now.addingTimeInterval(-m * 60) }
         items = [

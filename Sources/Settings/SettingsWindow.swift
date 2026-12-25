@@ -377,6 +377,18 @@ private struct ClipboardPage: View {
     var body: some View {
         Form {
             ModuleHeader(id: .clipboard)
+            if !ClipHistory.shared.saves {
+                Section {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Your saved copies are locked")
+                            Text("macOS wants your password before this copy of Sill may read them. They’re safe, and until then new copies are only kept while Sill is open.").font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Unlock…") { ClipHistory.shared.unlock() }.disabled(ClipHistory.shared.isAsking)
+                    }
+                }
+            }
             if NSPasteboard.general.accessBehavior != .alwaysAllow {
                 Section {
                     HStack {
